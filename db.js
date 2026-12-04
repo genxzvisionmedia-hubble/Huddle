@@ -99,6 +99,10 @@ async function openPostgres(url) {
   try { pg = require('pg'); } catch (_) {
     throw new Error('DATABASE_URL is set but the "pg" package is missing. Run `npm install` first.');
   }
+  // Accept the URL exactly as Neon shows it: drop surrounding quotes, a leading
+  // `DATABASE_URL=`, and the channel_binding option the driver doesn't need.
+  url = String(url).trim().replace(/^DATABASE_URL=/, '').replace(/^["']|["']$/g, '')
+    .replace(/([?&])channel_binding=[^&]*&?/, '$1').replace(/[?&]$/, '');
   const pool = new pg.Pool({
     connectionString: url,
     ssl: /sslmode=disable/.test(url) ? false : { rejectUnauthorized: false },
