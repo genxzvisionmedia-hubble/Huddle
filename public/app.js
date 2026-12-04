@@ -427,16 +427,48 @@ const OVERLAY_IDS = { np: 'np', show: 'showPage', admin: 'adminPage', legal: 'le
 function openOverlay(name) {
   const node = $(OVERLAY_IDS[name]);
   node.classList.add('open'); node.setAttribute('aria-hidden', 'false');
+  if (name === 'np') placeSplit();
   if (!overlays.includes(name)) { overlays.push(name); history.pushState({ overlay: name }, ''); }
   document.body.style.overflow = 'hidden';
 }
 function closeOverlay(name, fromPop) {
   const node = $(OVERLAY_IDS[name]);
   node.classList.remove('open'); node.setAttribute('aria-hidden', 'true');
+  if (name === 'np') placeSplit();
   const i = overlays.lastIndexOf(name);
   if (i >= 0) { overlays.splice(i, 1); if (!fromPop) history.back(); }
   if (!overlays.length) document.body.style.overflow = '';
 }
+// ---- Split screen: on a wide screen (an opened foldable, a tablet) the player sits on one half
+// and the faces and chat on the other. The same elements are moved, so nothing is duplicated.
+const SPLIT = window.matchMedia('(min-width: 700px), (horizontal-viewport-segments: 2)');
+const SWAP_KEY = 'huddle.swapSides';
+function placeSplit() {
+  const split = SPLIT.matches && $('np').classList.contains('open');
+  const faces = $('npFaces'), chat = $('chatPane');
+  if (split) {
+    if (faces.parentNode !== $('npSideFaces')) $('npSideFaces').append(faces);
+    if (chat.parentNode !== $('npSideChat')) { $('npSideChat').append(chat); chat.hidden = false; }
+  } else {
+    if (faces.parentNode !== $('npFaces_home')) $('npFaces_home').append(faces);
+    if (chat.parentNode !== $('chatPane_home')) {
+      $('chatPane_home').append(chat);
+      chat.hidden = !document.querySelector('[data-pane="chatPane"]').classList.contains('active');
+    }
+  }
+}
+// placeholders that remember where the moved elements live on a phone
+$('npFaces').before(el('span', { id: 'npFaces_home', class: 'slot' }));
+$('npFaces_home').append($('npFaces'));
+$('chatPane').before(el('span', { id: 'chatPane_home', class: 'slot' }));
+$('chatPane_home').append($('chatPane'));
+SPLIT.addEventListener('change', placeSplit);
+try { $('np').classList.toggle('swap', localStorage.getItem(SWAP_KEY) === '1'); } catch (_) { /* ignore */ }
+$('npSwap').addEventListener('click', () => {
+  const on = $('np').classList.toggle('swap');
+  try { localStorage.setItem(SWAP_KEY, on ? '1' : '0'); } catch (_) { /* ignore */ }
+});
+
 window.addEventListener('popstate', () => { const top = overlays[overlays.length - 1]; if (top) closeOverlay(top, true); });
 
 $('miniOpen').addEventListener('click', () => openOverlay('np'));

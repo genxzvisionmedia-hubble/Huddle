@@ -10,10 +10,11 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Categories** — Comedy, True Crime, News, Islamic, Sports, Technology and more. Tap one to see every top show in it.
 - **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Anime episodes, Anime movies, Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
 - **Movies** — free classic films (comedy, horror, sci-fi, noir, westerns, cartoons, silent films…) from the Internet Archive's public-domain collection, watched together in sync. No setup needed.
-- **Sports** — live scores and today's games for the NFL, NBA, Premier League, Champions League, La Liga, Liga MX, MLS, college football, MLB and NHL, from ESPN's free public scoreboard. Tap a game to find its highlights on YouTube and watch them together.
+- **Sports** — live scores and today's games for the NFL, NBA, Premier League, Champions League, La Liga, Serie A, Bundesliga, Ligue 1, Liga MX, MLS, college football, MLB and NHL, from ESPN's free public scoreboard. Tap a game to find its highlights on YouTube and watch them together.
 - **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below; the tab stays hidden until they're set.
 - **Captions** — on YouTube videos, each person picks their own subtitles or a YouTube auto-translation (Spanish, Arabic, French…) without changing anyone else's.
 - **Friend alerts & blocking** — when two people add each other, each gets a pop-up (and, if allowed, a phone notification while Huddle is open) when the other comes online, with a Join button. Blocking someone ends the friendship, hides them from each other and keeps them out of the same room.
+- **Split screen** — on wide screens (an opened foldable like a Galaxy Z Fold, or a tablet) the player sits on one half and the faces and chat on the other, with a Swap sides button.
 - **Share** — a QR code and the phone's share menu for the app link or a room invite.
 - **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
 - **Always in sync** — play, pause, skip and seek apply to everyone. Late joiners land at the right spot.

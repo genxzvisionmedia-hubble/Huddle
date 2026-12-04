@@ -468,3 +468,22 @@ input::placeholder { color: var(--dim); }
 .see-all { border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 800; font-size: 14px; padding: 8px 6px; cursor: pointer; min-height: 40px; }
 .grid-more { height: 1px; }
 #catView .section-head { align-items: center; }
+
+/* Split screen for wide screens: player on one half, faces and chat on the other */
+.slot { display: contents; }
+.np-main { display: contents; }
+.np-side { display: none; }
+@media (min-width: 700px), (horizontal-viewport-segments: 2) {
+  .np { width: 100%; }
+  .np-inner { flex-direction: row; gap: 0; padding: 0; overflow: hidden; }
+  .np.swap .np-inner { flex-direction: row-reverse; }
+  .np-main { display: flex; flex-direction: column; gap: 18px; flex: 1 1 50%; min-width: 0; overflow-y: auto; padding: calc(10px + var(--safe-t)) 24px calc(22px + var(--safe-b)); }
+  .np-main .np-media .np-art { width: min(100%, 360px); }
+  .np-side { display: flex; flex-direction: column; gap: 14px; flex: 1 1 50%; min-width: 0; padding: calc(14px + var(--safe-t)) 20px calc(16px + var(--safe-b)); background: rgba(11, 11, 16, .55); border-left: 1px solid var(--line); }
+  .np.swap .np-side { border-left: 0; border-right: 1px solid var(--line); }
+  .np-side-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+  .np-side-faces .faces { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .np-side-chat { flex: 1; min-height: 0; display: flex; }
+  .np-side-chat .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .np-side-chat .log { flex: 1; max-height: none; min-height: 0; }
+}
