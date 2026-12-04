@@ -65,7 +65,31 @@ const store = {
 
 // Where content should come from: the country picked in the You tab, or the phone's own region.
 const REGION_KEY = 'huddle.region';
+// Where the phone is, from its time zone (no location permission, nothing sent anywhere).
+const TZ_COUNTRY = {
+  'America/Bogota': 'CO', 'America/Mexico_City': 'MX', 'America/Monterrey': 'MX', 'America/Merida': 'MX', 'America/Cancun': 'MX', 'America/Tijuana': 'MX',
+  'America/Chihuahua': 'MX', 'America/Mazatlan': 'MX', 'America/Hermosillo': 'MX', 'America/Lima': 'PE', 'America/Santiago': 'CL', 'America/Caracas': 'VE',
+  'America/Guayaquil': 'EC', 'America/Santo_Domingo': 'DO', 'America/Puerto_Rico': 'PR', 'America/Guatemala': 'GT', 'America/El_Salvador': 'SV',
+  'America/Tegucigalpa': 'HN', 'America/Managua': 'NI', 'America/Costa_Rica': 'CR', 'America/Panama': 'PA', 'America/Havana': 'CU', 'America/La_Paz': 'BO',
+  'America/Asuncion': 'PY', 'America/Montevideo': 'UY', 'America/Sao_Paulo': 'BR', 'America/Fortaleza': 'BR', 'America/Recife': 'BR', 'America/Bahia': 'BR',
+  'America/Manaus': 'BR', 'America/Belem': 'BR', 'America/Toronto': 'CA', 'America/Vancouver': 'CA', 'America/Edmonton': 'CA', 'America/Winnipeg': 'CA',
+  'America/Halifax': 'CA', 'America/Regina': 'CA', 'America/St_Johns': 'CA', 'Europe/Madrid': 'ES', 'Atlantic/Canary': 'ES', 'Europe/Lisbon': 'PT',
+  'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Europe/Paris': 'FR', 'Europe/Brussels': 'BE', 'Europe/Berlin': 'DE', 'Europe/Vienna': 'AT',
+  'Europe/Zurich': 'CH', 'Europe/Rome': 'IT', 'Europe/Amsterdam': 'NL', 'Europe/Stockholm': 'SE', 'Europe/Warsaw': 'PL', 'Europe/Istanbul': 'TR',
+  'Asia/Riyadh': 'SA', 'Asia/Dubai': 'AE', 'Africa/Cairo': 'EG', 'Africa/Casablanca': 'MA', 'Africa/Lagos': 'NG', 'Africa/Johannesburg': 'ZA',
+  'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Asia/Karachi': 'PK', 'Asia/Jakarta': 'ID', 'Asia/Kuala_Lumpur': 'MY', 'Asia/Manila': 'PH',
+  'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR', 'Pacific/Auckland': 'NZ',
+};
 function detectRegion() {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { /* old browsers */ }
+  if (TZ_COUNTRY[tz]) return TZ_COUNTRY[tz];
+  if (/^Australia\//.test(tz)) return 'AU';
+  if (/^America\/Argentina\//.test(tz) || tz === 'America/Buenos_Aires') return 'AR';
+  if (/^(America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Anchorage|Detroit|Boise|Indiana\/|Kentucky\/|North_Dakota\/)|Pacific\/Honolulu)/.test(tz)) {
+    // In the US, a phone set to another US-region language (e.g. es-US) still means the US
+    return 'US';
+  }
   for (const l of navigator.languages || [navigator.language || '']) {
     const m = /^[a-z]{2,3}-([A-Z]{2})\b/i.exec(l);
     if (m) return m[1].toUpperCase();
@@ -330,6 +354,18 @@ const REGIONS = ['US', 'MX', 'CO', 'AR', 'PE', 'CL', 'VE', 'EC', 'DO', 'PR', 'GT
     });
   }
 })();
+
+// The country and language button at the top of Home
+function renderPrefPill() {
+  let names = null;
+  try { names = new Intl.DisplayNames([window.HuddleI18n.lang, 'en'], { type: 'region' }); } catch (_) { /* old browsers */ }
+  const cc = contentRegion();
+  $('prefPillText').textContent = (names ? names.of(cc) : cc) + ' · ' + window.HuddleI18n.languages[window.HuddleI18n.lang];
+}
+$('prefPill').addEventListener('click', () => { $('prefSheet').hidden = false; });
+document.querySelectorAll('[data-close-pref]').forEach((b) => b.addEventListener('click', () => { $('prefSheet').hidden = true; }));
+document.querySelectorAll('.language-select, .region-select').forEach((x) => x.addEventListener('change', () => setTimeout(renderPrefPill, 0)));
+renderPrefPill();
 
 // Welcome-screen background: a mix of everything Huddle plays (podcasts, movies, YouTube, sports).
 async function refreshLobbyArt() {

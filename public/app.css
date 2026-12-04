@@ -538,3 +538,5 @@ input::placeholder { color: var(--dim); }
 .np.is-short .yt-wrap { height: min(50dvh, 520px); }
 .np.is-short #playBtn { width: 56px; height: 56px; }
 .np.is-short #playBtn svg { width: 24px; height: 24px; }
+.pref-pill { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 36px; padding: 0 12px; margin-bottom: -6px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }

@@ -76,6 +76,11 @@
 
   <!-- Home -->
   <main class="screen" id="screenHome" aria-label="Home">
+    <button class="pref-pill" id="prefPill" type="button" aria-label="Country and language">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9S14.5 18.3 12 21M12 3C9.5 5.7 8.2 8.7 8.2 12s1.3 6.3 3.8 9"/></svg>
+      <span id="prefPillText" data-noi18n></span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
     <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
@@ -466,6 +471,18 @@
     <p class="error" id="resetError" role="alert" hidden></p>
     <div class="row-btns"><button class="btn primary grow" type="submit">Save password</button><button class="btn" type="button" id="resetCancel">Cancel</button></div>
   </form>
+</div>
+
+<!-- Country and language -->
+<div class="sheet" id="prefSheet" hidden role="dialog" aria-modal="true" aria-labelledby="prefTitle">
+  <div class="sheet-backdrop" data-close-pref></div>
+  <div class="sheet-card stack">
+    <h2 id="prefTitle">Country and language</h2>
+    <p class="muted">Huddle picks these from your phone. Change them anytime.</p>
+    <label class="lang-row"><span>Content from</span><select class="lang-select region-select" aria-label="Content from" data-noi18n></select></label>
+    <label class="lang-row"><span>Language</span><select class="lang-select language-select" aria-label="Language" data-noi18n></select></label>
+    <button class="btn primary" type="button" data-close-pref>Done</button>
+  </div>
 </div>
 
 <!-- Share sheet -->

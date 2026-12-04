@@ -195,6 +195,8 @@ function createAccounts(db) {
     async recordPlay(userId, media, room) {
       await db.run('INSERT INTO history (id, user_id, media, room, played_at) VALUES (?, ?, ?, ?, ?)',
         [crypto.randomUUID(), userId, JSON.stringify(media), room, Date.now()]);
+      // Keep 30 days of history (YouTube's rules limit how long its data is kept).
+      await db.run('DELETE FROM history WHERE user_id = ? AND played_at < ?', [userId, Date.now() - 30 * 864e5]);
     },
     async recordRoom(userId, code) {
       await db.run('INSERT INTO user_rooms (user_id, code, last_at) VALUES (?, ?, ?) ON CONFLICT (user_id, code) DO UPDATE SET last_at = excluded.last_at',
@@ -202,7 +204,7 @@ function createAccounts(db) {
     },
     async history(req) {
       const u = await requireUser(req);
-      const rows = await db.all('SELECT media, room, played_at FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT 30', [u.id]);
+      const rows = await db.all('SELECT media, room, played_at FROM history WHERE user_id = ? AND played_at > ? ORDER BY played_at DESC LIMIT 30', [u.id, Date.now() - 30 * 864e5]);
       return rows.map((r) => ({ media: JSON.parse(r.media), room: r.room, at: Number(r.played_at) }));
     },
     async rooms(req) {

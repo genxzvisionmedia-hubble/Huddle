@@ -514,6 +514,7 @@ async function cacheSet(key, data) {
   try {
     await store.run('INSERT INTO api_cache (key, data, t) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, t = excluded.t',
       [key, JSON.stringify(data), entry.t]);
+    if (Math.random() < 0.05) await store.run('DELETE FROM api_cache WHERE t < ?', [Date.now() - 30 * 864e5]); // never keep YouTube data past 30 days
   } catch (e) { console.error('cache save:', e.message); }
 }
 
