@@ -272,6 +272,17 @@ $('lobbyLogout').addEventListener('click', async () => {
   setUser(null);
 });
 
+// Language pickers (welcome screen and Settings)
+document.querySelectorAll('.lang-select').forEach((sel) => {
+  const i18n = window.HuddleI18n;
+  for (const [code, name] of Object.entries(i18n.languages)) sel.append(el('option', { value: code, text: name }));
+  sel.value = i18n.lang;
+  sel.addEventListener('change', () => {
+    i18n.setLang(sel.value);
+    document.querySelectorAll('.lang-select').forEach((x) => { x.value = sel.value; });
+  });
+});
+
 // Welcome-screen background: a mix of everything Huddle plays (podcasts, movies, YouTube, sports).
 (async () => {
   const pick = (url, map) => getJSON(url).then(map).catch(() => []);

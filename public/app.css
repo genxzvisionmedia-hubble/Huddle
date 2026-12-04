@@ -495,3 +495,7 @@ input::placeholder { color: var(--dim); }
 .cat-search { display: flex; gap: 8px; }
 .cat-search input { flex: 1; min-width: 0; height: 46px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 16px; outline: none; }
 .cat-search input:focus { border-color: var(--accent); }
+.lang-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; min-height: 48px; }
+.lang-select { height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; }
+.lobby-lang { align-self: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.you-lang { padding: 6px 16px; }

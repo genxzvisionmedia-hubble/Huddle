@@ -14,6 +14,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below; the tab stays hidden until they're set.
 - **Captions** — on YouTube videos, each person picks their own subtitles or a YouTube auto-translation (Spanish, Arabic, French…) without changing anyone else's.
 - **Friend alerts & blocking** — when two people add each other, each gets a pop-up (and, if allowed, a phone notification while Huddle is open) when the other comes online, with a Join button. Blocking someone ends the friendship, hides them from each other and keeps them out of the same room.
+- **Languages** — English, Spanish, Portuguese and French. Picked from the phone's language, changeable on the welcome screen and the You tab. Translations live in `public/i18n.js` (one row per phrase); names, titles and chat are never translated.
 - **Search inside a category** — every See all page has its own search box, e.g. "Naruto" inside the Spanish-dub anime row only finds dubbed Naruto.
 - **Split screen** — on wide screens (an opened foldable like a Galaxy Z Fold, or a tablet) the player sits on one half and the faces and chat on the other, with a Swap sides button.
 - **Forgot password** — a log-in link emails a one-time reset link (valid 30 minutes) once an email account is set up; see `SMTP_USER` below.
