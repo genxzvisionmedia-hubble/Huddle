@@ -485,6 +485,21 @@ const YT_SHELVES = {
   truecrime: { name: 'True crime', q: 'true crime podcast full episode', long: true },
 };
 
+// ---- Android app (Google Play) ----
+// The Play Store version opens this site full screen. Android only allows that when the
+// site lists the app's package name and signing fingerprint(s) here.
+//   ANDROID_PACKAGE   e.g. com.genxzvisionmedia.huddle
+//   ANDROID_SHA256    one or more SHA-256 fingerprints, comma separated
+function assetLinks() {
+  const pkg = String(process.env.ANDROID_PACKAGE || '').trim();
+  const prints = String(process.env.ANDROID_SHA256 || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+  if (!pkg || !prints.length) return [];
+  return [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: prints },
+  }];
+}
+
 // ---- http plumbing ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
@@ -621,6 +636,8 @@ const server = http.createServer(async (req, res) => {
       if (!s) return json(res, 404, { error: 'unknown shelf' });
       return json(res, 200, { name: s.name, videos: await searchYouTube(s.q, { live: !!s.live, long: !!s.long }) });
     }
+    if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());
+    if (url.pathname === '/privacy') { url.pathname = '/privacy.html'; return serveStatic(req, res, url); }
     if (url.pathname === '/healthz') return json(res, 200, { ok: true, rooms: rooms.size });
     if (req.method === 'GET') return serveStatic(req, res, url);
     res.writeHead(405); res.end();
