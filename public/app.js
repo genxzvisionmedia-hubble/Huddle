@@ -1185,20 +1185,20 @@ function renderQueue() {
     el('button', { class: 'x', 'aria-label': 'Remove ' + m.title + ' from queue', text: '×', onclick: () => send('queue', { action: 'remove', index: i }) }))));
   $('skipBtn').disabled = !S.queue.length;
 }
-// Shorts: swipe up (or scroll down) for the next short, for everyone; tap to pause or play.
+// Shorts: swipe up (or scroll down) anywhere below the video for the next short, for everyone.
 (() => {
-  const layer = $('swipeLayer');
-  let y0 = null, t0 = 0, lastWheel = 0;
-  const nextShort = () => { if (S.state && S.state.media && S.state.media.short) send('control', { action: 'next', src: S.state.media.src }); };
-  layer.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
-  layer.addEventListener('touchend', (e) => {
+  const np = $('np');
+  let y0 = null, lastWheel = 0;
+  const isShort = () => np.classList.contains('is-short') && S.state && S.state.media && S.state.media.short;
+  const nextShort = () => { if (isShort()) send('control', { action: 'next', src: S.state.media.src }); };
+  np.addEventListener('touchstart', (e) => { y0 = isShort() && !e.target.closest('#ytWrap') ? e.touches[0].clientY : null; }, { passive: true });
+  np.addEventListener('touchend', (e) => {
     if (y0 == null) return;
     const dy = e.changedTouches[0].clientY - y0; y0 = null;
     if (dy < -50) nextShort();
-    else if (Math.abs(dy) < 10 && Date.now() - t0 < 400) togglePlay();
   });
-  layer.addEventListener('click', (e) => { if (e.detail && !('ontouchstart' in window)) togglePlay(); });
-  layer.addEventListener('wheel', (e) => {
+  np.addEventListener('wheel', (e) => {
+    if (!isShort()) return;
     e.preventDefault();
     if (e.deltaY > 40 && Date.now() - lastWheel > 900) { lastWheel = Date.now(); nextShort(); }
   }, { passive: false });
@@ -1868,8 +1868,8 @@ function renderNow() {
   $('npCc').hidden = !m || m.kind !== 'youtube';
   const short = !!(m && m.short);
   $('np').classList.toggle('is-short', short);
-  // Until YouTube has played once, leave its player tappable so the first tap can start it.
-  $('swipeLayer').hidden = !short || !ytPlayedOnce; $('shortHint').hidden = !short;
+  // Nothing covers YouTube's player (its rules); swiping works on everything below the video.
+  $('swipeLayer').hidden = true; $('shortHint').hidden = !short;
   $('shortHint').textContent = ytPlayedOnce ? 'Swipe up for the next short' : 'Tap the video to start';
   $('npCc').classList.toggle('cam-on', !!(ccPref() && ccPref().track));
   if (!m) return;
