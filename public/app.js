@@ -474,44 +474,47 @@ document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => b.addEventListener
 }));
 
 // What each Home tab shows: its category chips, its rows, and a full category grid.
+// Each tab's fetch(key, page) returns one page of tiles plus the next page's id (null at the end).
 const MODES = {
   podcasts: {
     wide: false,
     chips: () => genres.filter((g) => g.key !== 'top'),
-    load: (key) => getJSON('/api/browse?genre=' + key).then((d) => d.shows.map(showTile)),
+    fetch: (key, page) => getJSON('/api/browse?genre=' + key + pageParam(page)).then((d) => ({ tiles: d.shows.map(showTile), next: d.next || null })),
     rows: () => genres,
   },
   youtube: {
     wide: true,
     chips: () => ytShelves,
-    load: (key) => getJSON('/api/ytbrowse?shelf=' + key).then((d) => d.videos.map(videoTile)),
+    fetch: (key, page) => getJSON('/api/ytbrowse?shelf=' + key + pageParam(page)).then((d) => ({ tiles: d.videos.map(videoTile), next: d.next || null })),
     rows: () => ytShelves,
     empty: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.',
   },
   movies: {
     wide: true,
     chips: () => movieShelves.filter((m) => m.key !== 'popular'),
-    load: (key) => getJSON('/api/movies?shelf=' + key).then((d) => d.movies.map(movieTile)),
+    fetch: (key, page) => getJSON('/api/movies?shelf=' + key + pageParam(page)).then((d) => ({ tiles: d.movies.map(movieTile), next: d.next || null })),
     rows: () => movieShelves,
     empty: 'Movies couldn’t load right now. Try again in a minute.',
   },
   sports: {
     wide: true,
     chips: () => sportShelves.filter((l) => l.key !== 'today'),
-    load: (key) => getJSON('/api/sports?shelf=' + key).then((d) => d.games.map(gameTile)),
+    fetch: (key) => getJSON('/api/sports?shelf=' + key).then((d) => ({ tiles: d.games.map(gameTile), next: null })),
     rows: () => sportShelves,
     empty: 'Scores couldn’t load right now. Try again in a minute.',
   },
   live: {
     wide: true,
     chips: () => liveShelves.filter((l) => l.key !== 'top'),
-    load: (key) => getJSON('/api/live?shelf=' + key).then((d) => d.streams.map(liveTile)),
+    fetch: (key) => getJSON('/api/live?shelf=' + key).then((d) => ({ tiles: d.streams.map(liveTile), next: null })),
     rows: () => liveShelves,
     empty: 'Live streamers show up here once Twitch is connected to Huddle (it’s free; see the README). Until then, you can watch YouTube live streams by pasting their link in the YouTube tab.',
   },
 };
+const pageParam = (page) => (page ? '&page=' + encodeURIComponent(page) : '');
 
 function renderHome() {
+  catRun++; // stop any category grid that's still loading
   const mode = MODES[homeMode];
   $('catView').hidden = true; $('homeMain').hidden = false;
   $('spotlight').hidden = homeMode !== 'podcasts' || !spotCount;
@@ -521,7 +524,7 @@ function renderHome() {
   renderCats();
   const rows = mode.rows();
   $('browse').replaceChildren(...(rows.length
-    ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live' || r.key === 'today', load: () => mode.load(r.key) }))
+    ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live' || r.key === 'today', load: () => mode.fetch(r.key).then((x) => x.tiles), more: () => openCategory(r) }))
     : [el('p', { class: 'empty', text: mode.empty || 'Nothing here yet.' })]));
   window.scrollTo(0, 0);
 }
@@ -537,20 +540,62 @@ function renderCats() {
   })));
 }
 
-async function pickCategory(c, btn) {
+function pickCategory(c, btn) {
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('active', b === btn));
   btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-  if (!c.key) { $('catView').hidden = true; $('homeMain').hidden = false; return; }
+  if (!c.key) { closeCategory(); return; }
+  showCategory(c);
+}
+
+// "See all" on a row: the same full page as its category chip.
+function openCategory(c) {
+  const chip = [...document.querySelectorAll('.cat')].find((b) => b.dataset.key === c.key);
+  document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('active', b === chip));
+  if (chip) chip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  showCategory(c);
+}
+
+function closeCategory() {
+  catRun++;
+  $('catView').hidden = true; $('homeMain').hidden = false;
+  document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('active', b.dataset.key === ''));
+}
+$('catBack').addEventListener('click', () => { closeCategory(); window.scrollTo(0, 0); });
+
+// A grid of big covers that keeps loading the next page as you scroll down.
+let catRun = 0;
+async function showCategory(c) {
+  const run = ++catRun;
   const mode = MODES[homeMode];
   $('homeMain').hidden = true; $('catView').hidden = false;
   $('catTitle').textContent = c.name;
   const grid = $('catGrid');
   grid.className = 'grid-tiles' + (mode.wide ? ' wide' : '');
   grid.replaceChildren(...skeletons(6, mode.wide));
-  try {
-    const tiles = await mode.load(c.key);
-    grid.replaceChildren(...(tiles.length ? tiles : [el('p', { class: 'empty', text: 'Nothing here right now.' })]));
-  } catch (e) { grid.replaceChildren(el('p', { class: 'empty', text: e.message })); }
+  window.scrollTo(0, 0);
+  const sentinel = el('div', { class: 'grid-more', 'aria-hidden': 'true' });
+  let next = null, busy = false, first = true;
+  const io = 'IntersectionObserver' in window
+    ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) more(); }, { rootMargin: '600px' }) : null;
+  async function more() {
+    if (busy || run !== catRun || (!first && !next)) return;
+    busy = true;
+    try {
+      const page = await mode.fetch(c.key, first ? null : next);
+      if (run !== catRun) return;
+      if (first) grid.replaceChildren(...(page.tiles.length ? page.tiles : [el('p', { class: 'empty', text: 'Nothing here right now.' })]));
+      else grid.append(...page.tiles);
+      first = false; next = page.next;
+      sentinel.remove();
+      if (next) { grid.after(sentinel); if (io) { io.disconnect(); io.observe(sentinel); } }
+      else if (io) io.disconnect();
+    } catch (e) {
+      if (run === catRun && first) grid.replaceChildren(el('p', { class: 'empty', text: e.message }));
+      next = null;
+    } finally { busy = false; }
+  }
+  await more();
+  if (!io) while (next && run === catRun) await more();
 }
 
 function skeletons(n, wide) {
@@ -618,21 +663,18 @@ function videoTile(v) {
 }
 
 // A shelf = a title, page-flip buttons and a horizontal row that snaps page by page.
-function makeShelf({ title, wide, live, load }) {
+function makeShelf({ title, wide, live, load, more }) {
   const row = el('div', { class: 'row' + (wide ? ' wide' : ''), role: 'list' }, skeletons(wide ? 2 : 3, wide));
-  const count = el('span', { class: 'page-count', 'aria-hidden': 'true' });
+  const seeAll = more ? el('button', { class: 'see-all', type: 'button', text: 'See all', 'aria-label': 'See all ' + title, onclick: more }) : null;
   const prev = el('button', { class: 'pg', 'aria-label': 'Previous page of ' + title, html: ICON.prev, disabled: true });
   const next = el('button', { class: 'pg', 'aria-label': 'Next page of ' + title, html: ICON.next });
   const shelf = el('section', { class: 'shelf', 'aria-label': title },
     el('div', { class: 'section-head' },
       el('div', { class: 'shelf-title' }, live ? el('span', { class: 'live-dot', 'aria-hidden': 'true' }) : null, el('h2', { text: title })),
-      el('div', { class: 'pager' }, count, prev, next)),
+      el('div', { class: 'pager' }, seeAll, prev, next)),
     row);
 
-  const pages = () => Math.max(1, Math.ceil((row.scrollWidth - 8) / row.clientWidth));
-  const page = () => Math.min(pages(), Math.round(row.scrollLeft / row.clientWidth) + 1);
   const update = () => {
-    count.textContent = page() + ' / ' + pages();
     prev.disabled = row.scrollLeft < 8;
     next.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 8;
   };

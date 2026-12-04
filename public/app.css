@@ -463,3 +463,8 @@ input::placeholder { color: var(--dim); }
 @keyframes pop-in { from { opacity: 0; transform: translate(-50%, -12px); } }
 .toggle-row { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .toggle-row input { width: 20px; height: 20px; accent-color: var(--accent); }
+
+/* "See all" and endless category grids */
+.see-all { border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 800; font-size: 14px; padding: 8px 6px; cursor: pointer; min-height: 40px; }
+.grid-more { height: 1px; }
+#catView .section-head { align-items: center; }

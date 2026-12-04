@@ -47,15 +47,18 @@ const MOVIE_SHELVES = {
 
 const posterOf = (id) => 'https://archive.org/services/img/' + encodeURIComponent(id);
 
-async function movieShelf(key) {
+const MOVIE_PAGE = 40;
+async function movieShelf(key, page) {
   const s = MOVIE_SHELVES[key];
   if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
-  return cached('movies:' + key, 12 * 3600 * 1000, async () => {
+  const p = Math.max(1, Math.min(50, parseInt(page, 10) || 1));
+  return cached('movies:' + key + ':' + p, 12 * 3600 * 1000, async () => {
     const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q].filter(Boolean).join(' AND ');
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
-      '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=40&output=json';
+      '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
     const j = await getJSON(u);
     const docs = (j.response && j.response.docs) || [];
+    const total = Number(j.response && j.response.numFound) || 0;
     return {
       key, name: s.name,
       movies: docs.filter((d) => d.identifier).map((d) => ({
@@ -65,6 +68,7 @@ async function movieShelf(key) {
         about: stripHtml(d.description).slice(0, 300),
         poster: posterOf(d.identifier),
       })),
+      next: p * MOVIE_PAGE < total && p < 50 ? String(p + 1) : null,
     };
   });
 }

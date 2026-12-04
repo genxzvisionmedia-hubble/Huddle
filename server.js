@@ -363,28 +363,38 @@ function bigArt(url) {
   return String(url || '').replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/600x600bb.$2');
 }
 
-async function browseGenre(key) {
+const BROWSE_PAGE = 40;
+async function browseGenre(key, page) {
   const g = GENRES[key];
   if (!g) throw new Error('unknown genre');
+  const all = await browseGenreAll(key, g);
+  const p = Math.max(0, Math.min(20, parseInt(page, 10) || 0));
+  const shows = all.slice(p * BROWSE_PAGE, (p + 1) * BROWSE_PAGE);
+  return { key, name: g.name, shows, next: all.length > (p + 1) * BROWSE_PAGE ? String(p + 1) : null };
+}
+
+// Apple's top chart for a genre (up to 200 shows), cached for 6 hours.
+async function browseGenreAll(key, g) {
   const hit = browseCache.get(key);
   if (hit && Date.now() - hit.t < 6 * 3600 * 1000) return hit.data;
 
   let shows = [];
   try {
-    const r = await fetch('https://itunes.apple.com/us/rss/toppodcasts/limit=40/' + (g.id ? 'genre=' + g.id + '/' : '') + 'json');
+    const r = await fetch('https://itunes.apple.com/us/rss/toppodcasts/limit=200/' + (g.id ? 'genre=' + g.id + '/' : '') + 'json');
     if (r.ok) {
       const j = await r.json();
       const entries = (j.feed && j.feed.entry) || [];
       const ids = entries.map((e) => e.id && e.id.attributes && e.id.attributes['im:id']).filter(Boolean);
-      if (ids.length) {
-        const look = await fetch('https://itunes.apple.com/lookup?entity=podcast&id=' + ids.join(','));
+      const byId = new Map();
+      for (let i = 0; i < ids.length; i += 100) {
+        const look = await fetch('https://itunes.apple.com/lookup?entity=podcast&id=' + ids.slice(i, i + 100).join(','));
         const lj = look.ok ? await look.json() : { results: [] };
-        const byId = new Map((lj.results || []).map((x) => [String(x.collectionId), x]));
-        shows = ids.map((id) => byId.get(String(id))).filter((x) => x && x.feedUrl).map((x) => ({
-          id: x.collectionId, title: x.collectionName, author: x.artistName,
-          art: bigArt(x.artworkUrl600 || x.artworkUrl100), feed: x.feedUrl,
-        }));
+        for (const x of lj.results || []) byId.set(String(x.collectionId), x);
       }
+      shows = ids.map((id) => byId.get(String(id))).filter((x) => x && x.feedUrl).map((x) => ({
+        id: x.collectionId, title: x.collectionName, author: x.artistName,
+        art: bigArt(x.artworkUrl600 || x.artworkUrl100), feed: x.feedUrl,
+      }));
     }
   } catch (_) { /* fall back below */ }
 
@@ -394,9 +404,8 @@ async function browseGenre(key) {
     const seen = new Set(shows.map((s) => s.id));
     for (const s of more) if (!seen.has(s.id)) { shows.push(Object.assign({}, s, { art: bigArt(s.art) })); seen.add(s.id); }
   }
-  const data = { key, name: g.name, shows: shows.slice(0, 40) };
-  if (shows.length) browseCache.set(key, { t: Date.now(), data });
-  return data;
+  if (shows.length) browseCache.set(key, { t: Date.now(), data: shows });
+  return shows;
 }
 
 function isPrivateHost(host) {
@@ -460,22 +469,25 @@ function stripHtml(s) {
 }
 
 const ytCache = new Map();
-async function searchYouTube(q, opts) {
+// One page of YouTube results plus the token for the next page (null at the end).
+async function searchYouTubePage(q, opts, pageToken) {
   opts = opts || {};
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new Error('YouTube search is not set up on this server');
-  const cacheKey = JSON.stringify([q, opts]);
+  const token = /^[A-Za-z0-9_-]{1,64}$/.test(String(pageToken || '')) ? String(pageToken) : '';
+  const cacheKey = JSON.stringify([q, opts, token]);
   const hit = ytCache.get(cacheKey);
   // YouTube's free quota is ~100 searches a day, so cache generously
   if (hit && Date.now() - hit.t < (opts.live ? 30 : 6 * 60) * 60 * 1000) return hit.data;
-  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
+  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
+  if (token) u += '&pageToken=' + encodeURIComponent(token);
   const r = await fetch(u);
   if (!r.ok) throw new Error('YouTube search failed');
   const j = await r.json();
-  const data = (j.items || []).filter((x) => x.id && x.id.videoId).map((x) => ({
+  const videos = (j.items || []).filter((x) => x.id && x.id.videoId).map((x) => ({
     id: x.id.videoId,
     title: decode(x.snippet.title),
     channel: decode(x.snippet.channelTitle),
@@ -483,10 +495,12 @@ async function searchYouTube(q, opts) {
     live: x.snippet.liveBroadcastContent === 'live',
     thumb: (x.snippet.thumbnails.high || x.snippet.thumbnails.medium || x.snippet.thumbnails.default || {}).url || '',
   }));
+  const data = { videos, next: typeof j.nextPageToken === 'string' && videos.length ? j.nextPageToken : null };
   ytCache.set(cacheKey, { t: Date.now(), data });
   if (ytCache.size > 300) ytCache.delete(ytCache.keys().next().value);
   return data;
 }
+const searchYouTube = async (q, opts) => (await searchYouTubePage(q, opts)).videos;
 
 const YT_SHELVES = {
   podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
@@ -652,11 +666,11 @@ const server = http.createServer(async (req, res) => {
     if (await handleAccountRoutes(req, res, url)) return;
     if (url.pathname === '/api/podcasts') return json(res, 200, await searchPodcasts(clean(url.searchParams.get('q'), 100)));
     if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
-    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top'));
+    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page')));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
     if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100)));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
-    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular'));
+    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page')));
     if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
     if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves());
     if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today'));
@@ -666,7 +680,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/ytbrowse') {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
-      return json(res, 200, { name: s.name, videos: await searchYouTube(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict }) });
+      const page = await searchYouTubePage(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict }, url.searchParams.get('page'));
+      return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());
     if (url.pathname === '/privacy') { url.pathname = '/privacy.html'; return serveStatic(req, res, url); }
