@@ -1680,7 +1680,7 @@ async function ensureYouTube(id) {
     await new Promise((resolve) => {
       yt = new YT.Player('ytPlayer', {
         videoId: id,
-        playerVars: { controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, ...ccPlayerVars() },
+        playerVars: { controls: 1, modestbranding: 1, rel: 0, playsinline: 1, ...ccPlayerVars() }, // YouTube's own controls; changes are copied to the room
         events: { onReady: () => { ytReady = true; resolve(); }, onStateChange: onYouTubeState, onApiChange: onYouTubeApiChange },
       });
     });
@@ -1848,6 +1848,20 @@ function unlockAudio() {
   getAudioCtx();
 }
 
+// A jump in YouTube's position that neither time passing nor Huddle explains is a seek by hand.
+// (A stall from a slow connection doesn't jump, it just falls behind, so it isn't mistaken for one.)
+let ytSample = null;
+function ytSeekedByHand() {
+  const now = Date.now(), cur = P.time(), prev = ytSample;
+  if (!prev || prev.src !== S.state.media.src || now - lastApply < 1500) return false;
+  const moved = cur - prev.t, expected = P.paused() ? 0 : (now - prev.at) / 1000;
+  if (Math.abs(moved - expected) < 3) return false;
+  ytSample = { t: cur, at: now, src: prev.src };
+  lastApply = now;
+  send('control', { action: 'seek', pos: cur });
+  return true;
+}
+
 function sync(force) {
   const st = S.state;
   if (!st || !st.media) return;
@@ -1861,22 +1875,24 @@ function sync(force) {
     setSync(st.playing ? '● Live together' : 'Paused for everyone', st.playing ? 'ok' : 'warn');
     return;
   }
+  // Someone used YouTube's own timeline: the position jumped without us moving it, so move everyone there.
+  if (kind === 'youtube' && !force && ytSeekedByHand()) return;
   const want = expectedPos();
   const drift = Math.abs(P.time() - want);
-  lastApply = Date.now();
   if (force || drift > 1.0) {
-    if (kind === 'youtube') yt.seekTo(want, true);
+    if (kind === 'youtube') { lastApply = Date.now(); yt.seekTo(want, true); }
     else { try { audio.currentTime = want; } catch (_) { /* not ready */ } }
   }
   if (st.playing && P.paused()) {
-    if (kind === 'youtube') yt.playVideo();
+    if (kind === 'youtube') { lastApply = Date.now(); yt.playVideo(); }
     else audio.play().then(() => { $('unlock').hidden = true; }).catch(() => {
       $('unlock').hidden = false;
       if (!askedForSound) { askedForSound = true; openOverlay('np'); } // show the "turn on sound" button once
     });
   } else if (!st.playing && !P.paused()) {
-    if (kind === 'youtube') yt.pauseVideo(); else audio.pause();
+    if (kind === 'youtube') { lastApply = Date.now(); yt.pauseVideo(); } else audio.pause();
   }
+  ytSample = kind === 'youtube' ? { t: P.time(), at: Date.now(), src: st.media.src } : null;
   applyVolume();
   if (st.playing) setSync(drift < 1.2 ? 'In sync' : 'Syncing…', drift < 1.2 ? 'ok' : 'warn');
   else setSync('Paused for everyone', 'warn');
