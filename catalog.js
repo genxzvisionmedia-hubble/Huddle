@@ -48,12 +48,14 @@ const MOVIE_SHELVES = {
 const posterOf = (id) => 'https://archive.org/services/img/' + encodeURIComponent(id);
 
 const MOVIE_PAGE = 40;
-async function movieShelf(key, page) {
+async function movieShelf(key, page, search) {
   const s = MOVIE_SHELVES[key];
   if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
   const p = Math.max(1, Math.min(50, parseInt(page, 10) || 1));
-  return cached('movies:' + key + ':' + p, 12 * 3600 * 1000, async () => {
-    const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q].filter(Boolean).join(' AND ');
+  const words = String(search || '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().slice(0, 80);
+  return cached('movies:' + key + ':' + p + ':' + words, 12 * 3600 * 1000, async () => {
+    const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q,
+      words && '(title:(' + words + ') OR description:(' + words + '))'].filter(Boolean).join(' AND ');
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
       '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
     const j = await getJSON(u);

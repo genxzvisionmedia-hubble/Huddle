@@ -551,39 +551,41 @@ const MODES = {
   podcasts: {
     wide: false,
     chips: () => genres.filter((g) => g.key !== 'top'),
-    fetch: (key, page) => getJSON('/api/browse?genre=' + key + pageParam(page)).then((d) => ({ tiles: d.shows.map(showTile), next: d.next || null })),
+    fetch: (key, page, q) => getJSON('/api/browse?genre=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.shows.map(showTile), next: d.next || null })),
     rows: () => genres,
   },
   youtube: {
     wide: true,
     chips: () => ytShelves,
-    fetch: (key, page) => getJSON('/api/ytbrowse?shelf=' + key + pageParam(page)).then((d) => ({ tiles: d.videos.map(videoTile), next: d.next || null })),
+    fetch: (key, page, q) => getJSON('/api/ytbrowse?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.videos.map(videoTile), next: d.next || null })),
     rows: () => ytShelves,
     empty: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.',
   },
   movies: {
     wide: true,
     chips: () => movieShelves.filter((m) => m.key !== 'popular'),
-    fetch: (key, page) => getJSON('/api/movies?shelf=' + key + pageParam(page)).then((d) => ({ tiles: d.movies.map(movieTile), next: d.next || null })),
+    fetch: (key, page, q) => getJSON('/api/movies?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.movies.map(movieTile), next: d.next || null })),
     rows: () => movieShelves,
     empty: 'Movies couldn’t load right now. Try again in a minute.',
   },
   sports: {
     wide: true,
     chips: () => sportShelves.filter((l) => l.key !== 'today'),
-    fetch: (key) => getJSON('/api/sports?shelf=' + key).then((d) => ({ tiles: d.games.map(gameTile), next: null })),
+    fetch: (key, page, q) => getJSON('/api/sports?shelf=' + key).then((d) => ({ tiles: d.games.filter((g) => gameMatches(g, q)).map(gameTile), next: null })),
     rows: () => sportShelves,
     empty: 'Scores couldn’t load right now. Try again in a minute.',
   },
   live: {
     wide: true,
     chips: () => liveShelves.filter((l) => l.key !== 'top'),
-    fetch: (key) => getJSON('/api/live?shelf=' + key).then((d) => ({ tiles: d.streams.map(liveTile), next: null })),
+    fetch: (key, page, q) => getJSON('/api/live?shelf=' + key).then((d) => ({ tiles: d.streams.filter((x) => !q || (x.name + ' ' + x.title).toLowerCase().includes(q.toLowerCase())).map(liveTile), next: null })),
     rows: () => liveShelves,
     empty: 'Live streamers show up here once Twitch is connected to Huddle (it’s free; see the README). Until then, you can watch YouTube live streams by pasting their link in the YouTube tab.',
   },
 };
 const pageParam = (page) => (page ? '&page=' + encodeURIComponent(page) : '');
+const qParam = (q) => (q ? '&q=' + encodeURIComponent(q) : '');
+const gameMatches = (g, q) => !q || [g.home.full, g.away.full, g.home.abbr, g.away.abbr].join(' ').toLowerCase().includes(q.toLowerCase());
 
 function renderHome() {
   catRun++; // stop any category grid that's still loading
@@ -632,15 +634,24 @@ function closeCategory() {
   $('catView').hidden = true; $('homeMain').hidden = false;
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('active', b.dataset.key === ''));
 }
+$('catSearch').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('catQuery').blur();
+  if (catCurrent) showCategory(catCurrent, $('catQuery').value.trim().slice(0, 80));
+});
 $('catBack').addEventListener('click', () => { closeCategory(); window.scrollTo(0, 0); });
 
 // A grid of big covers that keeps loading the next page as you scroll down.
 let catRun = 0;
-async function showCategory(c) {
+let catCurrent = null;
+async function showCategory(c, query) {
   const run = ++catRun;
+  catCurrent = c;
+  if (!query) $('catQuery').value = '';
+  $('catQuery').placeholder = 'Search in ' + c.name;
   const mode = MODES[homeMode];
   $('homeMain').hidden = true; $('catView').hidden = false;
-  $('catTitle').textContent = c.name;
+  $('catTitle').textContent = query ? '“' + query + '” in ' + c.name : c.name;
   const grid = $('catGrid');
   grid.className = 'grid-tiles' + (mode.wide ? ' wide' : '');
   grid.replaceChildren(...skeletons(6, mode.wide));
@@ -653,9 +664,9 @@ async function showCategory(c) {
     if (busy || run !== catRun || (!first && !next)) return;
     busy = true;
     try {
-      const page = await mode.fetch(c.key, first ? null : next);
+      const page = await mode.fetch(c.key, first ? null : next, query || '');
       if (run !== catRun) return;
-      if (first) grid.replaceChildren(...(page.tiles.length ? page.tiles : [el('p', { class: 'empty', text: 'Nothing here right now.' })]));
+      if (first) grid.replaceChildren(...(page.tiles.length ? page.tiles : [el('p', { class: 'empty', text: query ? 'Nothing found for “' + query + '” here. Try another word.' : 'Nothing here right now.' })]));
       else grid.append(...page.tiles);
       first = false; next = page.next;
       sentinel.remove();

@@ -323,8 +323,9 @@ function fmt(s) {
 }
 
 // ---- search ----
-async function searchPodcasts(q) {
-  const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=20&term=' + encodeURIComponent(q));
+async function searchPodcasts(q, genreId) {
+  const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=' + (genreId ? 50 : 20) + '&term=' + encodeURIComponent(q) +
+    (genreId ? '&genreId=' + encodeURIComponent(genreId) : ''));
   if (!r.ok) throw new Error('podcast search failed');
   const j = await r.json();
   return (j.results || []).filter((x) => x.feedUrl).map((x) => ({
@@ -364,9 +365,13 @@ function bigArt(url) {
 }
 
 const BROWSE_PAGE = 40;
-async function browseGenre(key, page) {
+async function browseGenre(key, page, q) {
   const g = GENRES[key];
   if (!g) throw new Error('unknown genre');
+  if (q) { // search inside this category
+    const shows = await searchPodcasts(g.id ? q : q + ' ' + (g.q || ''), g.id || null);
+    return { key, name: g.name, shows: shows.map((x) => Object.assign(x, { art: bigArt(x.art) })), next: null };
+  }
   const all = await browseGenreAll(key, g);
   const p = Math.max(0, Math.min(20, parseInt(page, 10) || 0));
   const shows = all.slice(p * BROWSE_PAGE, (p + 1) * BROWSE_PAGE);
@@ -683,11 +688,11 @@ const server = http.createServer(async (req, res) => {
     if (await handleAccountRoutes(req, res, url)) return;
     if (url.pathname === '/api/podcasts') return json(res, 200, await searchPodcasts(clean(url.searchParams.get('q'), 100)));
     if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
-    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page')));
+    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
     if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100)));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
-    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page')));
+    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
     if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
     if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves());
     if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today'));
@@ -697,7 +702,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/ytbrowse') {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
-      const page = await searchYouTubePage(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null }, url.searchParams.get('page'));
+      const within = clean(url.searchParams.get('q'), 80); // search inside this category
+      const page = await searchYouTubePage(within ? within + ' ' + s.q : s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null }, url.searchParams.get('page'));
       return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());

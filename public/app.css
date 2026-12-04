@@ -488,3 +488,6 @@ input::placeholder { color: var(--dim); }
   .np-side-chat .log { flex: 1; max-height: none; min-height: 0; }
 }
 .link-btn.forgot { align-self: flex-end; min-height: 32px; font-size: 14px; margin-top: -4px; }
+.cat-search { display: flex; gap: 8px; }
+.cat-search input { flex: 1; min-width: 0; height: 46px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 16px; outline: none; }
+.cat-search input:focus { border-color: var(--accent); }
