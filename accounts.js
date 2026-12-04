@@ -211,18 +211,27 @@ function createAccounts(db) {
     },
 
     // ---- friends ----
+    // Friend lists are one-way, but whether someone is online (and which room they're in)
+    // is only shared when both people have added each other.
     async friends(req, roomOf) {
       const u = await requireUser(req);
       const rows = await db.all(
-        'SELECT u.id, u.username, u.name, u.color, u.avatar FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name',
+        'SELECT u.id, u.username, u.name, u.color, u.avatar, b.user_id AS back FROM friends f ' +
+        'JOIN users u ON u.id = f.friend_id ' +
+        'LEFT JOIN friends b ON b.user_id = f.friend_id AND b.friend_id = f.user_id ' +
+        'WHERE f.user_id = ? ORDER BY u.name',
         [u.id]);
-      return rows.map((f) => Object.assign(f, { room: roomOf(f.id) || null }));
+      return rows.map(({ back, ...f }) => {
+        const mutual = !!back;
+        const room = mutual ? roomOf(f.id) || null : null;
+        return Object.assign(f, { mutual, online: !!room, room });
+      });
     },
     async addFriend(req, body) {
       const u = await requireUser(req);
       const username = validUsername(body.username);
       const f = await db.get('SELECT id, username, name, color, avatar FROM users WHERE username = ?', [username]);
-      if (!f) throw new HttpError(404, 'No one with that username.');
+      if (!f || await this.blockedEither(u.id, f.id)) throw new HttpError(404, 'No one with that username.');
       if (f.id === u.id) throw new HttpError(400, 'That’s you!');
       await db.run('INSERT INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id, friend_id) DO NOTHING', [u.id, f.id, Date.now()]);
       return f;
@@ -230,6 +239,36 @@ function createAccounts(db) {
     async removeFriend(req, id) {
       const u = await requireUser(req);
       await db.run('DELETE FROM friends WHERE user_id = ? AND friend_id = ?', [u.id, String(id || '')]);
+    },
+
+    // ---- blocking ----
+    // A block ends the friendship both ways, hides each from the other, and keeps them out of the same room.
+    async block(userId, blockedId) {
+      if (!userId || !blockedId || userId === blockedId) throw new HttpError(400, 'Nobody to block.');
+      await db.run('INSERT INTO blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id, blocked_id) DO NOTHING', [userId, blockedId, Date.now()]);
+      await db.run('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)', [userId, blockedId, blockedId, userId]);
+    },
+    async blockById(req, id) {
+      const u = await requireUser(req);
+      const t = await db.get('SELECT id FROM users WHERE id = ?', [String(id || '')]);
+      if (!t) throw new HttpError(404, 'No one to block.');
+      await this.block(u.id, t.id);
+    },
+    async unblock(req, id) {
+      const u = await requireUser(req);
+      await db.run('DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?', [u.id, String(id || '')]);
+    },
+    async blocks(req) {
+      const u = await requireUser(req);
+      return db.all('SELECT u.id, u.username, u.name, u.color, u.avatar FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.user_id = ? ORDER BY u.name', [u.id]);
+    },
+    async blockedEither(a, b) {
+      return !!await db.get('SELECT 1 AS x FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', [a, b, b, a]);
+    },
+    // True when the user and anyone in the list have blocked each other (either way).
+    async blockedWithAny(userId, others) {
+      for (const o of others) if (o && o !== userId && await this.blockedEither(userId, o)) return true;
+      return false;
     },
 
     // ---- account settings ----
@@ -250,6 +289,7 @@ function createAccounts(db) {
         ['DELETE FROM history WHERE user_id = ?', [u.id]],
         ['DELETE FROM user_rooms WHERE user_id = ?', [u.id]],
         ['DELETE FROM friends WHERE user_id = ? OR friend_id = ?', [u.id, u.id]],
+        ['DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?', [u.id, u.id]],
         ['DELETE FROM users WHERE id = ?', [u.id]],
       ]) await db.run(sql, args);
       res.setHeader('Set-Cookie', COOKIE + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');

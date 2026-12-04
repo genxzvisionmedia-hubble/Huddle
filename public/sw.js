@@ -1,6 +1,6 @@
 // Huddle service worker: makes the app installable and keeps the app shell
 // available offline. Live data (/api/…) always goes to the network.
-const CACHE = 'huddle-v6';
+const CACHE = 'huddle-v7';
 const SHELL = ['/', '/app.css', '/characters.js', '/vendor/qrcode.js', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -25,4 +25,15 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match('/')))
   );
+});
+
+// Friend-online notifications: tapping one opens (or focuses) Huddle at that room.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const path = String((e.notification.data && e.notification.data.url) || '/');
+  const url = new URL(path.startsWith('/') ? path : '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => new URL(c.url).origin === self.location.origin);
+    return open ? open.navigate(url).then((c) => c && c.focus()) : self.clients.openWindow(url);
+  }));
 });

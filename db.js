@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS friends (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, friend_id)
 );
+CREATE TABLE IF NOT EXISTS blocks (
+  user_id TEXT NOT NULL,
+  blocked_id TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (user_id, blocked_id)
+);
 `;
 
 async function open() {

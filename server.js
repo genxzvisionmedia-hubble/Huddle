@@ -138,7 +138,7 @@ function recordPlays(room, media) {
   }
 }
 
-function handleEvents(req, res, url, user) {
+async function handleEvents(req, res, url, user) {
   const code = clean(url.searchParams.get('room'), 16).toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!code) { res.writeHead(400); return res.end('missing room'); }
   const room = getRoom(code);
@@ -154,6 +154,15 @@ function handleEvents(req, res, url, user) {
   if ((closedRooms.get(code) || 0) > Date.now()) {
     sse(res, { type: 'closed' });
     return res.end();
+  }
+  if (user) {
+    let blocked = false;
+    try { blocked = await accounts.blockedWithAny(user.id, [...room.peers.values()].map((p) => p.userId)); }
+    catch (e) { console.error('blocks:', e.message); }
+    if (blocked) {
+      sse(res, { type: 'blocked' });
+      return res.end();
+    }
   }
   if (room.peers.size >= MAX_PEERS) {
     sse(res, { type: 'full', max: MAX_PEERS });
@@ -283,6 +292,13 @@ function handleSend(body) {
     case 'cam': {
       peer.cam = !!body.on;
       broadcast(room, { type: 'peer', peer: publicPeer(peer) });
+      return [200, { ok: true }];
+    }
+    case 'block': {
+      const target = room.peers.get(body.to);
+      if (!peer.userId) return [403, { error: 'Sign up to block people.' }];
+      if (!target || target === peer || !target.userId) return [400, { error: 'Guests can’t be blocked. Report them instead.' }];
+      accounts.block(peer.userId, target.userId).catch((e) => console.error('block:', e.message));
       return [200, { ok: true }];
     }
     case 'report': {
@@ -577,6 +593,12 @@ async function handleAccountRoutes(req, res, url) {
     json(res, 200, await accounts.addFriend(req, await readJson(req)));
   } else if (p === '/api/friends' && m === 'DELETE') {
     await accounts.removeFriend(req, url.searchParams.get('id')); json(res, 200, { ok: true });
+  } else if (p === '/api/blocks' && m === 'GET') {
+    json(res, 200, await accounts.blocks(req));
+  } else if (p === '/api/blocks' && m === 'POST') {
+    await accounts.blockById(req, (await readJson(req)).id); json(res, 200, { ok: true });
+  } else if (p === '/api/blocks' && m === 'DELETE') {
+    await accounts.unblock(req, url.searchParams.get('id')); json(res, 200, { ok: true });
   } else if (p === '/api/me/password' && m === 'POST') {
     await accounts.changePassword(req, await readJson(req), clientIp(req)); json(res, 200, { ok: true });
   } else if (p === '/api/me/delete' && m === 'POST') {

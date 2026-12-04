@@ -217,6 +217,18 @@
             </form>
           </details>
           <details>
+            <summary>Friend alerts</summary>
+            <div class="stack">
+              <label class="toggle-row"><input type="checkbox" id="alertsToggle" checked><span>Pop up when a friend comes online</span></label>
+              <button class="btn" type="button" id="notifyBtn">Turn on phone alerts</button>
+              <p class="muted small-text">You only see friends who added you back. Alerts work while Huddle is open, even in the background.</p>
+            </div>
+          </details>
+          <details id="blockedDetails">
+            <summary>Blocked people</summary>
+            <ul id="blockedList" class="list"></ul>
+          </details>
+          <details>
             <summary>Delete account</summary>
             <form id="delForm" class="stack">
               <p class="muted small-text">This permanently deletes your account, favorites, history and friends. It can’t be undone.</p>
@@ -390,6 +402,7 @@
     <div class="reasons" id="reportReasons" role="radiogroup" aria-label="Reason"></div>
     <label class="field"><span>Anything else? <em>(optional)</em></span><input id="reportDetail" maxlength="200"></label>
     <div class="row-btns"><button class="btn primary grow" type="submit">Send report</button><button class="btn" type="button" data-close-report>Cancel</button></div>
+    <button class="btn danger" type="button" id="blockBtn" hidden>Block this person</button>
   </form>
 </div>
 
@@ -421,6 +434,7 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<div id="friendPop" class="friend-pop" role="status" hidden></div>
 <script src="/characters.js"></script>
 <script src="/vendor/qrcode.js"></script>
 <script src="/app.js"></script>

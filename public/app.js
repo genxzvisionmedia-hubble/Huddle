@@ -204,6 +204,7 @@ function setUser(u) {
   S.user = u || null;
   S.favs = new Set();
   if (S.user) getJSON('/api/favorites').then((f) => { S.favs = new Set(f.map((x) => x.feed)); }).catch(() => {});
+  if (S.user) checkFriends();
   if (!$('lobby').hidden) renderLobby();
   if (S.screen === 'screenYou') renderYou();
 }
@@ -309,6 +310,12 @@ async function send(type, payload) {
 
 function handle(m) {
   switch (m.type) {
+    case 'blocked':
+      S.es.close();
+      $('lobbyError').textContent = 'You can’t join this room.';
+      $('lobbyError').hidden = false;
+      $('joinBtn').disabled = false;
+      return;
     case 'full':
       S.es.close();
       $('lobbyError').textContent = 'That room is full (' + m.max + ' people max). Try another code.';
@@ -1048,16 +1055,90 @@ async function loadFriends() {
   const ul = $('friendList');
   try {
     const list = await getJSON('/api/friends');
+    noteFriends(list);
     ul.replaceChildren(...(list.length ? list.map((f) => el('li', { class: 'li' },
       avatar(f),
       el('div', { class: 'li-text' },
         el('span', { class: 'li-title', text: f.name }),
-        el('span', { class: 'li-sub' + (f.room ? ' live' : ''), text: f.room ? '● Listening in room ' + f.room : '@' + f.username })),
+        el('span', {
+          class: 'li-sub' + (f.room ? ' live' : ''),
+          text: f.room ? '● Online now' : f.mutual ? '@' + f.username : '@' + f.username + ' · hasn’t added you back',
+        })),
       f.room && f.room !== S.room ? el('button', { class: 'btn primary', text: 'Join', onclick: () => { location.href = '/?r=' + f.room; } }) : null,
+      el('button', { class: 'link-btn small-text', text: 'Block', onclick: () => blockFriend(f) }),
       el('button', { class: 'x', 'aria-label': 'Remove ' + f.name, text: '×', onclick: async () => { await fetch('/api/friends?id=' + encodeURIComponent(f.id), { method: 'DELETE' }); loadFriends(); } })))
-      : [el('li', { class: 'empty', text: 'Add friends by their username to see when they’re listening.' })]));
+      : [el('li', { class: 'empty', text: 'Add friends by their username. Once they add you back, you’ll see when they’re online.' })]));
   } catch (e) { ul.replaceChildren(el('li', { class: 'empty', text: e.message })); }
+  loadBlocked();
 }
+
+async function blockFriend(f) {
+  if (!confirm('Block ' + f.name + '? They won’t be able to add you, see when you’re online, or join rooms you’re in.')) return;
+  try { await postJSON('/api/blocks', { id: f.id }); toast(f.name + ' is blocked'); } catch (e) { toast(e.message); }
+  loadFriends();
+}
+
+async function loadBlocked() {
+  const ul = $('blockedList');
+  try {
+    const list = await getJSON('/api/blocks');
+    ul.replaceChildren(...(list.length ? list.map((b) => el('li', { class: 'li' },
+      avatar(b),
+      el('div', { class: 'li-text' }, el('span', { class: 'li-title', text: b.name }), el('span', { class: 'li-sub', text: '@' + b.username })),
+      el('button', { class: 'btn small', text: 'Unblock', onclick: async () => { await fetch('/api/blocks?id=' + encodeURIComponent(b.id), { method: 'DELETE' }); loadBlocked(); } })))
+      : [el('li', { class: 'empty', text: 'You haven’t blocked anyone.' })]));
+  } catch (_) { ul.replaceChildren(); }
+}
+
+// ---- Friend alerts: a pop-up (and, if allowed, a phone notification) when a friend comes online ----
+const ALERTS_KEY = 'huddle.friendAlerts';
+let friendsOnline = null; // id -> room, null until the first check
+function alertsOn() { try { return localStorage.getItem(ALERTS_KEY) !== 'off'; } catch (_) { return true; } }
+
+function noteFriends(list) {
+  const now = new Map(list.filter((f) => f.room).map((f) => [f.id, f.room]));
+  if (friendsOnline && alertsOn()) {
+    for (const f of list) if (f.room && !friendsOnline.has(f.id) && f.room !== S.room) friendAlert(f);
+  }
+  friendsOnline = now;
+}
+
+let popTimer = null;
+function friendAlert(f) {
+  const pop = $('friendPop');
+  pop.replaceChildren(avatar(f),
+    el('div', { class: 'li-text' }, el('span', { class: 'li-title', text: f.name + ' is online' }), el('span', { class: 'li-sub', text: 'In room ' + f.room })),
+    el('button', { class: 'btn primary small', text: 'Join', onclick: () => { location.href = '/?r=' + f.room; } }),
+    el('button', { class: 'x', 'aria-label': 'Dismiss', text: '×', onclick: () => { pop.hidden = true; } }));
+  pop.hidden = false;
+  clearTimeout(popTimer);
+  popTimer = setTimeout(() => { pop.hidden = true; }, 10000);
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+    navigator.serviceWorker.ready.then((reg) => reg.showNotification(f.name + ' is online', {
+      body: 'Tap to join them in room ' + f.room, icon: '/icons/icon-192.png', tag: 'friend-' + f.id, data: { url: '/?r=' + f.room },
+    })).catch(() => {});
+  }
+}
+
+async function checkFriends() {
+  if (!S.user) return;
+  try { noteFriends(await getJSON('/api/friends')); } catch (_) { /* offline for a moment */ }
+}
+setInterval(checkFriends, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkFriends(); });
+
+$('alertsToggle').checked = alertsOn();
+$('alertsToggle').addEventListener('change', (e) => { try { localStorage.setItem(ALERTS_KEY, e.target.checked ? 'on' : 'off'); } catch (_) { /* ignore */ } });
+function renderNotifyBtn() {
+  const b = $('notifyBtn');
+  if (!('Notification' in window)) { b.hidden = true; return; }
+  b.disabled = Notification.permission !== 'default';
+  b.textContent = Notification.permission === 'granted' ? 'Phone alerts are on'
+    : Notification.permission === 'denied' ? 'Phone alerts are off in Settings' : 'Turn on phone alerts';
+}
+$('notifyBtn').addEventListener('click', async () => { try { await Notification.requestPermission(); } catch (_) { /* old browsers */ } renderNotifyBtn(); });
+renderNotifyBtn();
+
 $('friendForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = $('friendInput').value.trim();
@@ -1187,8 +1268,16 @@ function openReport(p) {
       document.querySelectorAll('#reportReasons .reason').forEach((b) => b.setAttribute('aria-checked', b === e.currentTarget ? 'true' : 'false'));
     },
   })));
+  $('blockBtn').hidden = !S.user || p.guest;
+  $('blockBtn').textContent = 'Block ' + p.name;
   $('reportSheet').hidden = false;
 }
+$('blockBtn').addEventListener('click', async () => {
+  if (!reportTarget || !confirm('Block ' + reportTarget.name + '? They won’t be able to add you, see when you’re online, or join rooms you’re in.')) return;
+  const ok = await send('block', { to: reportTarget.id });
+  $('reportSheet').hidden = true;
+  if (ok) toast(reportTarget.name + ' is blocked');
+});
 document.querySelectorAll('[data-close-report]').forEach((b) => b.addEventListener('click', () => { $('reportSheet').hidden = true; }));
 $('reportForm').addEventListener('submit', async (e) => {
   e.preventDefault();
