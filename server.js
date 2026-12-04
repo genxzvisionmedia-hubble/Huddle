@@ -491,9 +491,9 @@ function stripHtml(s) {
 }
 
 const ytCache = new Map();
-// YouTube's free quota is about 100 searches a day for the whole app, so results are kept for 12 hours,
+// YouTube's free quota is about 100 searches a day for the whole app, so results are kept for 7 days,
 // saved in the database (the free server sleeps and forgets its memory), and served even when stale if YouTube says no.
-const YT_FRESH_MS = 12 * 3600 * 1000, YT_LIVE_MS = 30 * 60 * 1000;
+const YT_FRESH_MS = 7 * 24 * 3600 * 1000, YT_LIVE_MS = 30 * 60 * 1000; // rows: 7 days; live streams change fast
 async function cacheGet(key) {
   const hit = ytCache.get(key);
   if (hit) return hit;
