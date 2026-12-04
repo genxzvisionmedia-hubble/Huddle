@@ -362,15 +362,36 @@ function enterRoom() {
   if (!entered) { entered = true; loadHome(); }
 }
 
-async function invite() {
-  const link = location.origin + '/?r=' + S.room;
-  const text = 'Come listen with me on Huddle';
-  if (navigator.share) {
-    try { await navigator.share({ title: 'Huddle', text, url: link }); return; } catch (_) { /* cancelled */ }
-  }
-  try { await navigator.clipboard.writeText(link); toast('Invite link copied'); }
-  catch (_) { prompt('Copy this invite link:', link); }
+// ---- Share sheet: a QR code to scan in person, plus the phone's own share menu ----
+const share = { link: '', text: '' };
+
+function openShare(kind) {
+  const room = kind === 'room' && S.room;
+  share.link = room ? location.origin + '/?r=' + S.room : location.origin + '/';
+  share.text = room ? 'Come listen with me on Huddle' : 'Watch and listen together with friends on Huddle';
+  $('shareTitle').textContent = room ? 'Invite to room ' + S.room : 'Share Huddle';
+  $('shareSub').textContent = room
+    ? 'Friends can scan this with their phone camera to join your room.'
+    : 'Point a phone camera at the code to open Huddle.';
+  $('shareLink').textContent = share.link.replace(/^https?:\/\//, '');
+  $('shareQr').innerHTML = window.HuddleQR ? window.HuddleQR.svg(share.link) : '';
+  $('shareNative').hidden = !navigator.share;
+  $('shareSheet').hidden = false;
 }
+function closeShare() { $('shareSheet').hidden = true; }
+
+$('shareNative').addEventListener('click', async () => {
+  try { await navigator.share({ title: 'Huddle', text: share.text, url: share.link }); closeShare(); }
+  catch (_) { /* cancelled */ }
+});
+$('shareCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(share.link); toast('Link copied'); }
+  catch (_) { prompt('Copy this link:', share.link); }
+});
+document.querySelectorAll('[data-close-share]').forEach((b) => b.addEventListener('click', closeShare));
+document.querySelectorAll('[data-share-app]').forEach((b) => b.addEventListener('click', () => openShare('app')));
+
+function invite() { openShare('room'); }
 $('inviteBtn').addEventListener('click', invite);
 $('inviteBtn2').addEventListener('click', invite);
 $('leaveBtn').addEventListener('click', () => { if (confirm('Leave this room?')) location.href = '/'; });
@@ -425,6 +446,7 @@ let genres = [];
 let ytShelves = [];
 let movieShelves = [];
 let liveShelves = [];
+let sportShelves = [];
 let homeMode = 'podcasts';
 
 async function loadHome() {
@@ -432,6 +454,8 @@ async function loadHome() {
   try { ytShelves = await getJSON('/api/ytshelves'); } catch (_) { ytShelves = []; }
   try { movieShelves = await getJSON('/api/movieshelves'); } catch (_) { movieShelves = []; }
   try { liveShelves = await getJSON('/api/liveshelves'); } catch (_) { liveShelves = []; }
+  try { sportShelves = await getJSON('/api/sportshelves'); } catch (_) { sportShelves = []; }
+  document.querySelector('#modeSeg [data-mode="live"]').hidden = !liveShelves.length; // Twitch is optional
   loadSpotlight();
   renderHome();
 }
@@ -464,6 +488,13 @@ const MODES = {
     rows: () => movieShelves,
     empty: 'Movies couldn’t load right now. Try again in a minute.',
   },
+  sports: {
+    wide: true,
+    chips: () => sportShelves.filter((l) => l.key !== 'today'),
+    load: (key) => getJSON('/api/sports?shelf=' + key).then((d) => d.games.map(gameTile)),
+    rows: () => sportShelves,
+    empty: 'Scores couldn’t load right now. Try again in a minute.',
+  },
   live: {
     wide: true,
     chips: () => liveShelves.filter((l) => l.key !== 'top'),
@@ -483,7 +514,7 @@ function renderHome() {
   renderCats();
   const rows = mode.rows();
   $('browse').replaceChildren(...(rows.length
-    ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live', load: () => mode.load(r.key) }))
+    ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live' || r.key === 'today', load: () => mode.load(r.key) }))
     : [el('p', { class: 'empty', text: mode.empty || 'Nothing here yet.' })]));
   window.scrollTo(0, 0);
 }
@@ -541,6 +572,36 @@ function liveTile(x) {
     el('span', { class: 'tile-sub', text: [x.game, x.title].filter(Boolean).join(' · ') }));
 }
 const compact = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'K' : String(n));
+
+// A score card. Tapping it looks up the game's highlights on YouTube to watch together.
+function gameTile(g) {
+  const when = g.state === 'pre'
+    ? new Date(g.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : g.detail;
+  const side = (t) => el('div', { class: 'gm-team' + (g.state === 'post' && t.winner ? ' won' : '') },
+    safeImg(t.logo) ? img(t.logo, 'gm-logo') : el('span', { class: 'gm-logo blank', text: t.abbr.slice(0, 3) }),
+    el('span', { class: 'gm-name', text: t.name }),
+    el('span', { class: 'gm-score', text: g.state === 'pre' ? '' : t.score }));
+  return el('button', {
+    class: 'tile wide', 'aria-label': g.away.full + ' at ' + g.home.full + ', ' + (when || ''),
+    onclick: () => openGame(g),
+  },
+  el('div', { class: 'tile-art game-card' },
+    g.state === 'in' ? el('span', { class: 'live-pill', text: 'LIVE' }) : null,
+    el('div', { class: 'gm-rows' }, side(g.away), side(g.home)),
+    el('span', { class: 'gm-when', text: when || '' })),
+  el('span', { class: 'tile-title', text: g.away.name + ' at ' + g.home.name }),
+  el('span', { class: 'tile-sub', text: g.leagueName + (g.state === 'post' ? ' · Tap for highlights' : '') }));
+}
+
+function openGame(g) {
+  if (!S.config.youtubeSearch) return toast('Highlights need YouTube search on this server');
+  const kindBtn = document.querySelector('[data-kind="youtube"]');
+  if (kindBtn) kindBtn.click();
+  $('searchInput').value = g.away.full + ' vs ' + g.home.full + ' highlights';
+  showScreen('screenSearch');
+  runSearch();
+}
 
 function videoTile(v) {
   return el('button', { class: 'tile wide', 'aria-label': v.title, onclick: () => openVideo(v) },
@@ -1244,8 +1305,8 @@ async function ensureYouTube(id) {
     await new Promise((resolve) => {
       yt = new YT.Player('ytPlayer', {
         videoId: id,
-        playerVars: { controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1 },
-        events: { onReady: () => { ytReady = true; resolve(); }, onStateChange: onYouTubeState },
+        playerVars: { controls: 0, disablekb: 1, modestbranding: 1, rel: 0, playsinline: 1, ...ccPlayerVars() },
+        events: { onReady: () => { ytReady = true; resolve(); }, onStateChange: onYouTubeState, onApiChange: onYouTubeApiChange },
       });
     });
     ytLoadedId = id;
@@ -1258,6 +1319,67 @@ function onYouTubeState(e) {
   if (e.data === YT.PlayerState.PAUSED && S.state.playing) send('control', { action: 'pause', pos: yt.getCurrentTime() });
   if (e.data === YT.PlayerState.PLAYING && !S.state.playing) send('control', { action: 'play', pos: yt.getCurrentTime() });
 }
+
+// ---- Captions: personal, never synced. Saved per device and re-applied to every new video. ----
+const CC_KEY = 'huddle.captions';
+const CC_LANGS = [['es', 'Spanish'], ['en', 'English'], ['ar', 'Arabic'], ['fr', 'French'], ['pt', 'Portuguese'], ['ur', 'Urdu'], ['tr', 'Turkish'], ['id', 'Indonesian']];
+function ccPref() { try { return JSON.parse(localStorage.getItem(CC_KEY)); } catch (_) { return null; } }
+function saveCc(v) { try { localStorage.setItem(CC_KEY, JSON.stringify(v)); } catch (_) { /* private mode */ } }
+function ccLang(p) { return p && p.track ? (p.track.translationLanguage ? p.track.translationLanguage.languageCode : p.track.languageCode) : ''; }
+function ccPlayerVars() {
+  const lang = ccLang(ccPref());
+  return lang ? { cc_load_policy: 1, cc_lang_pref: lang } : {};
+}
+function onYouTubeApiChange() {
+  const p = ccPref();
+  if (!p || !p.track) return;
+  try { yt.setOption('captions', 'track', p.track); } catch (_) { /* module not ready */ }
+}
+function applyCc(p) {
+  saveCc(p);
+  try {
+    if (!p.track) { yt.setOption('captions', 'track', {}); yt.unloadModule('captions'); }
+    else { yt.loadModule('captions'); yt.setOption('captions', 'track', p.track); }
+  } catch (_) { /* player gone */ }
+  renderCcList(lastTracks);
+  $('npCc').classList.toggle('cam-on', !!p.track);
+}
+
+let lastTracks = [];
+async function openCaptions() {
+  if (!yt || !ytReady) return;
+  $('ccList').replaceChildren(el('p', { class: 'muted', text: 'Looking for captions…' }));
+  $('ccSheet').hidden = false;
+  try { yt.loadModule('captions'); } catch (_) { /* ignore */ }
+  let tracks = [];
+  for (let i = 0; i < 12 && !tracks.length; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    try { tracks = yt.getOption('captions', 'tracklist') || []; } catch (_) { tracks = []; }
+  }
+  if (!ccPref() || !ccPref().track) { try { yt.unloadModule('captions'); } catch (_) { /* ignore */ } }
+  lastTracks = tracks;
+  renderCcList(tracks);
+}
+function renderCcList(tracks) {
+  const cur = JSON.stringify((ccPref() || {}).track || null);
+  const opt = (label, track) => el('button', {
+    type: 'button', class: 'reason', role: 'radio', 'aria-checked': String(JSON.stringify(track) === cur),
+    text: label, onclick: () => applyCc({ track }),
+  });
+  const list = [el('div', { class: 'reasons' }, opt('Off', null))];
+  if (!tracks.length) {
+    list.push(el('p', { class: 'muted', text: 'This video has no captions on YouTube.' }));
+  } else {
+    list[0].append(...tracks.map((t) => opt(t.displayName || t.languageName || t.languageCode, { languageCode: t.languageCode })));
+    const base = tracks[0].languageCode;
+    list.push(el('p', { class: 'muted small-text', text: 'Auto-translate (by YouTube)' }),
+      el('div', { class: 'reasons' }, CC_LANGS.filter(([c]) => !tracks.some((t) => t.languageCode === c))
+        .map(([c, name]) => opt(name, { languageCode: base, translationLanguage: { languageCode: c, languageName: name } }))));
+  }
+  $('ccList').replaceChildren(...list);
+}
+$('npCc').addEventListener('click', openCaptions);
+document.querySelectorAll('[data-close-cc]').forEach((b) => b.addEventListener('click', () => { $('ccSheet').hidden = true; }));
 
 function loadTwitchApi() {
   if (twApiPromise) return twApiPromise;
@@ -1395,6 +1517,8 @@ function renderNow() {
   const live = !!m && m.kind === 'twitch';
   $('playBtn').disabled = !m; $('back15').disabled = !m || live; $('fwd30').disabled = !m || live;
   $('progress').hidden = live;
+  $('npCc').hidden = !m || m.kind !== 'youtube';
+  $('npCc').classList.toggle('cam-on', !!(ccPref() && ccPref().track));
   if (!m) return;
   const playing = S.state.playing;
   const art = $('art');

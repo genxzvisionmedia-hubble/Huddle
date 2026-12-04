@@ -27,7 +27,10 @@
   <div class="lobby-inner">
     <div class="lobby-top">
       <div class="logo-row"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Huddle</span></div>
-      <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
+      <div class="lobby-actions">
+        <button type="button" class="chip-btn" data-share-app><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span>Share</span></button>
+        <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
+      </div>
     </div>
     <h1 class="lobby-title">Listen together.<br>Talk while you do.</h1>
     <p class="lobby-sub">Pick a podcast or YouTube video, invite up to 3 friends, and hear it at the same moment while you chat by voice and video.</p>
@@ -73,7 +76,8 @@
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
       <button role="tab" class="seg-btn" data-mode="movies" aria-selected="false">Movies</button>
-      <button role="tab" class="seg-btn" data-mode="live" aria-selected="false">Live</button>
+      <button role="tab" class="seg-btn" data-mode="sports" aria-selected="false">Sports</button>
+      <button role="tab" class="seg-btn" data-mode="live" aria-selected="false" hidden>Live</button>
     </div>
     <nav class="cats" id="cats" aria-label="Categories"></nav>
 
@@ -224,6 +228,11 @@
       </section>
     </div>
 
+    <button type="button" class="share-card" data-share-app>
+      <span class="share-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></span>
+      <span class="donate-text"><strong>Share Huddle</strong><span class="muted">Show a QR code or send the link to a friend.</span></span>
+      <span class="btn small">Share</span>
+    </button>
     <a class="donate-card" href="#" target="_blank" rel="noopener">
       <span class="donate-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg></span>
       <span class="donate-text"><strong>Buy Huddle a coffee</strong><span class="muted">One-time or monthly. It keeps Huddle free for everyone.</span></span>
@@ -292,6 +301,7 @@
       <div class="np-bottom">
         <button class="mic small" id="npMute" aria-label="Mute microphone"></button>
         <button class="mic small" id="npCam" aria-label="Turn camera on" aria-pressed="false"></button>
+        <button class="mic small cc-btn" id="npCc" aria-label="Captions" hidden>CC</button>
         <button class="btn small" id="skipBtn">Play next</button>
       </div>
       <label class="vol"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/></svg><input id="volume" type="range" min="0" max="100" value="80" aria-label="Your volume"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></label>
@@ -383,8 +393,36 @@
   </form>
 </div>
 
+<!-- Captions sheet (YouTube): each person picks their own -->
+<div class="sheet" id="ccSheet" hidden role="dialog" aria-modal="true" aria-labelledby="ccTitle">
+  <div class="sheet-backdrop" data-close-cc></div>
+  <div class="sheet-card stack">
+    <h2 id="ccTitle">Captions</h2>
+    <p class="muted">Only you see these. Everyone else keeps their own setting.</p>
+    <div class="stack" id="ccList"></div>
+    <button class="link-btn" type="button" data-close-cc>Done</button>
+  </div>
+</div>
+
+<!-- Share sheet -->
+<div class="sheet" id="shareSheet" hidden role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+  <div class="sheet-backdrop" data-close-share></div>
+  <div class="sheet-card stack share-sheet">
+    <h2 id="shareTitle">Share Huddle</h2>
+    <p class="muted" id="shareSub">Point a phone camera at the code to open Huddle.</p>
+    <div class="qr-box" id="shareQr"></div>
+    <p class="share-link" id="shareLink"></p>
+    <div class="row-btns">
+      <button class="btn primary grow" type="button" id="shareNative">Send link</button>
+      <button class="btn grow" type="button" id="shareCopy">Copy link</button>
+    </div>
+    <button class="link-btn" type="button" data-close-share>Close</button>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="/characters.js"></script>
+<script src="/vendor/qrcode.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

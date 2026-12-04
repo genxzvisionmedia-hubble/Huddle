@@ -10,7 +10,10 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Categories** — Comedy, True Crime, News, Islamic, Sports, Technology and more. Tap one to see every top show in it.
 - **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
 - **Movies** — free classic films (comedy, horror, sci-fi, noir, westerns, cartoons, silent films…) from the Internet Archive's public-domain collection, watched together in sync. No setup needed.
-- **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below.
+- **Sports** — live scores and today's games for the NFL, NBA, Premier League, Champions League, La Liga, Liga MX, MLS, college football, MLB and NHL, from ESPN's free public scoreboard. Tap a game to find its highlights on YouTube and watch them together.
+- **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below; the tab stays hidden until they're set.
+- **Captions** — on YouTube videos, each person picks their own subtitles or a YouTube auto-translation (Spanish, Arabic, French…) without changing anyone else's.
+- **Share** — a QR code and the phone's share menu for the app link or a room invite.
 - **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
 - **Always in sync** — play, pause, skip and seek apply to everyone. Late joiners land at the right spot.
 - **Voice and video** — a live call for up to 4 people, with open mic or push-to-talk. Turn your camera on and everyone's faces appear in a strip under the show. The show gets quieter when someone speaks.
@@ -27,6 +30,8 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 | File | What it does |
 | --- | --- |
 | `catalog.js` | Movies (Internet Archive) and live streams (Twitch) for the browse screens. |
+| `sports.js` | Scores from ESPN's public scoreboard feed (unofficial; no key). |
+| `public/vendor/qrcode.js` | QR code encoder (Kazuhiko Arase, MIT) for the share sheet. |
 | `server.js` | HTTP server: serves the app, room sync, the voice/video call handshake, podcast and YouTube lookups. |
 | `accounts.js` | Sign-up, log-in, sessions, profiles, favorites, history, rooms, friends, reports and the owner tools. |
 | `db.js` | Storage. Built-in SQLite by default, or PostgreSQL when `DATABASE_URL` is set. |

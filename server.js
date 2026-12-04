@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { open } = require('./db');
 const catalog = require('./catalog');
+const sports = require('./sports');
 const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
@@ -633,6 +634,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
     if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular'));
     if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
+    if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves());
+    if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today'));
     if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
     if (url.pathname === '/api/live') return json(res, 200, await catalog.liveShelf(url.searchParams.get('shelf') || 'top'));
     if (url.pathname === '/api/ytshelves') return json(res, 200, process.env.YOUTUBE_API_KEY ? Object.entries(YT_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []);

@@ -434,3 +434,26 @@ input::placeholder { color: var(--dim); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Share */
+.lobby-actions { display: flex; align-items: center; gap: 8px; }
+.chip-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08); color: var(--text); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.share-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid rgba(255, 255, 255, .1); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.share-ic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: rgba(255, 255, 255, .08); }
+.share-sheet { align-items: stretch; text-align: center; }
+.qr-box { align-self: center; width: min(240px, 70vw); aspect-ratio: 1; padding: 10px; border-radius: 20px; background: #fff; }
+.qr-box svg { display: block; width: 100%; height: 100%; }
+.share-link { font-weight: 700; word-break: break-all; color: var(--muted); }
+.cc-btn { font: inherit; font-weight: 800; font-size: 13px; letter-spacing: .5px; color: var(--text); }
+
+/* Sports score cards */
+.game-card { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 12px 14px; background: linear-gradient(145deg, var(--surface-2), var(--surface)); }
+.gm-rows { display: flex; flex-direction: column; gap: 8px; }
+.gm-team { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.gm-team.won { color: var(--text); }
+.game-card .gm-logo { width: 28px; height: 28px; flex: none; object-fit: contain; }
+.gm-logo.blank { display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); font-size: 9px; font-weight: 800; color: var(--text); }
+.gm-name { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-score { font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; color: inherit; }
+.gm-team.won .gm-score { color: var(--accent); }
+.gm-when { font-size: 11.5px; font-weight: 700; color: var(--muted); text-align: right; }
