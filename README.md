@@ -1,0 +1,84 @@
+# Huddle
+
+Listen to podcasts and YouTube with friends at the exact same moment, and talk to each other while you listen.
+
+Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhone and add it to your home screen, and it runs full screen like a native app.
+
+## Features
+
+- **Browse like a streaming app** — a featured carousel with show descriptions, plus rows of cover art by category that you flip through page by page.
+- **Categories** — Comedy, True Crime, News, Islamic, Sports, Technology and more. Tap one to see every top show in it.
+- **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
+- **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
+- **Always in sync** — play, pause, skip and seek apply to everyone. Late joiners land at the right spot.
+- **Voice and video** — a live call for up to 4 people, with open mic or push-to-talk. Turn your camera on and everyone's faces appear in a strip under the show. The show gets quieter when someone speaks.
+- **Chat and a shared queue.**
+- **Accounts or guest** — join instantly as a guest, or sign up to save favorite shows, see what you've played, keep your rooms, and add friends (you can see which room they're in and join them).
+- **Donate button on every screen** — "Buy Huddle a coffee", one-time or monthly, through your Ko-fi page (paid out to PayPal) or any donation link.
+- **Owner dashboard** — for the accounts you list in `ADMIN_EMAILS`: sign-ups, who's listening now, live rooms (close any room), a searchable user list (ban / unban), and reports.
+- **Safety** — anyone in a room can privately report someone; banned accounts are removed from rooms and can't log in.
+- **Account settings** — change password, delete account, plus a Privacy & Terms page.
+- **One-tap invites** — share a link that drops friends straight into your room.
+
+## Project layout
+
+| File | What it does |
+| --- | --- |
+| `server.js` | HTTP server: serves the app, room sync, the voice/video call handshake, podcast and YouTube lookups. |
+| `accounts.js` | Sign-up, log-in, sessions, profiles, favorites, history, rooms, friends, reports and the owner tools. |
+| `db.js` | Storage. Built-in SQLite by default, or PostgreSQL when `DATABASE_URL` is set. |
+| `public/` | The app: `index.html`, `app.css`, `app.js`, install manifest, icons and an offline service worker. |
+
+Voice and video travel directly between browsers (WebRTC); the server only introduces them. Passwords are hashed with scrypt, sessions use secure HTTP-only cookies, and log-in attempts are rate limited.
+
+## Run it locally
+
+Requires **Node 22.13 or newer**.
+
+```bash
+npm start
+```
+
+Open <http://localhost:3000> in two browser tabs and join the same room. Accounts are stored in `data/huddle.db`. To try the owner dashboard locally: `ADMIN_EMAILS=you@example.com npm start`, then sign up with that email.
+
+## Deploy (free) on Render + Neon
+
+Render runs the app; Neon keeps accounts permanently. (Render's free servers wipe their disk on every restart, so without a database like Neon, accounts would be lost.)
+
+1. **Database:** create a free project at [neon.tech](https://neon.tech) and copy its connection string (it starts with `postgresql://`).
+2. **Code:** put this folder in a GitHub repository.
+3. **App:** on [render.com](https://render.com) create a **Web Service** from the repository.
+   - Build command: `npm install`
+   - Start command: `npm start`
+   - Instance type: Free
+4. In the service's **Environment** tab add:
+   - `DATABASE_URL` — the Neon string
+   - `ADMIN_EMAILS` — the email you'll sign up with, so you get the owner dashboard
+5. Deploy. Render gives you a public `https://….onrender.com` address — that's your app.
+
+Render's free tier sleeps after 15 minutes without visitors; the first visit after that takes about 30 seconds.
+
+## Configuration
+
+All optional, set as environment variables.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string. Without it, accounts are stored in a local SQLite file. |
+| `DATA_DIR` | Folder for the SQLite file (default `./data`). Use a persistent disk if you're not using Postgres. |
+| `ADMIN_EMAILS` | Comma-separated emails of owner accounts. They see the Owner dashboard in the You tab. |
+| `DONATE_URL` | Overrides where the Donate buttons go. Defaults to https://ko-fi.com/genxzvisionmedia_huddle. Must start with `https://`. |
+| `YOUTUBE_API_KEY` | Turns on YouTube search, rows and categories. Create one in the [Google Cloud console](https://console.cloud.google.com) with *YouTube Data API v3* enabled. Results are cached (6 hours; 30 minutes for live) to stay inside Google's free daily quota. |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for voice/video on strict networks (some offices and mobile carriers). |
+| `PORT` | Port to listen on. Defaults to `3000`; Render sets it for you. |
+
+## Tips
+
+- Wear headphones so the show doesn't echo into the call.
+- Cameras use more data and battery; turn yours off with the camera button any time.
+- If a phone blocks sound at first, tap **Tap to turn on sound** on the player.
+- The Privacy & Terms text is a plain-language starting point. Have it reviewed for your country before a public launch.
+
+## License
+
+MIT

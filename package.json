@@ -1,0 +1,12 @@
+{
+  "name": "huddle",
+  "version": "1.1.0",
+  "description": "Listen to podcasts and YouTube together, in sync, and talk while you listen.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "optionalDependencies": { "pg": "^8.13.1" },
+  "license": "MIT"
+}

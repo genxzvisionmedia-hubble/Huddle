@@ -1,0 +1,301 @@
+// Accounts, sessions and the per-user data behind the "You" tab.
+
+'use strict';
+const crypto = require('crypto');
+
+const SESSION_DAYS = 60;
+const COOKIE = 'lr_session';
+// Keys of the characters in public/characters.js
+const CHARACTERS = ['huddy', 'bubs', 'pip', 'mo', 'zee', 'kiki', 'sprout', 'dot'];
+const validAvatar = (a) => (CHARACTERS.includes(a) ? a : '');
+const COLORS = ['#ff5e3a', '#ffc46b', '#8ab4ff', '#ff8fb1', '#3ddc97', '#c9a7ff'];
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+// ---------- passwords ----------
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 64);
+  return 'scrypt$' + salt.toString('hex') + '$' + hash.toString('hex');
+}
+
+function checkPassword(password, stored) {
+  const [scheme, saltHex, hashHex] = String(stored).split('$');
+  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+// ---------- validation ----------
+const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+
+function validUsername(u) {
+  u = clean(u, 40).toLowerCase().replace(/^@/, '');
+  if (!/^[a-z0-9_]{3,20}$/.test(u)) throw new HttpError(400, 'Usernames are 3–20 letters, numbers or underscores.');
+  return u;
+}
+function validEmail(e) {
+  e = clean(e, 200).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new HttpError(400, 'That email doesn’t look right.');
+  return e;
+}
+function validPassword(p) {
+  p = String(p == null ? '' : p);
+  if (p.length < 8) throw new HttpError(400, 'Passwords need at least 8 characters.');
+  if (p.length > 200) throw new HttpError(400, 'That password is too long.');
+  return p;
+}
+function validName(n) {
+  n = clean(n, 24);
+  if (!n) throw new HttpError(400, 'Please add a display name.');
+  return n;
+}
+
+// ---------- brute-force protection (per IP, in memory) ----------
+const attempts = new Map(); // ip -> { count, until }
+function checkRate(ip) {
+  const a = attempts.get(ip);
+  if (a && a.until > Date.now() && a.count >= 8) throw new HttpError(429, 'Too many tries. Wait a few minutes and try again.');
+}
+function noteFailure(ip) {
+  const a = attempts.get(ip);
+  if (!a || a.until < Date.now()) attempts.set(ip, { count: 1, until: Date.now() + 10 * 60 * 1000 });
+  else a.count++;
+}
+
+// Owners are the accounts whose email is listed in ADMIN_EMAILS (comma separated).
+function isAdmin(u) {
+  if (!u) return false;
+  const list = String(process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+  return list.includes(String(u.email).toLowerCase());
+}
+
+function publicUser(u) {
+  return u && { id: u.id, username: u.username, name: u.name, color: u.color, avatar: u.avatar || '', email: u.email, admin: isAdmin(u) };
+}
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+function createAccounts(db) {
+  async function startSession(res, req, userId) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const maxAge = SESSION_DAYS * 24 * 3600;
+    await db.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', [sha256(token), userId, Date.now() + maxAge * 1000]);
+    const secure = req.headers['x-forwarded-proto'] === 'https' || req.socket.encrypted ? '; Secure' : '';
+    res.setHeader('Set-Cookie', COOKIE + '=' + token + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' + maxAge + secure);
+  }
+
+  async function userFromRequest(req) {
+    const token = parseCookies(req)[COOKIE];
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+    const row = await db.get(
+      'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.banned = 0',
+      [sha256(token), Date.now()]);
+    return row || null;
+  }
+
+  async function requireUser(req) {
+    const u = await userFromRequest(req);
+    if (!u) throw new HttpError(401, 'Please log in first.');
+    return u;
+  }
+
+  async function requireAdmin(req) {
+    const u = await requireUser(req);
+    if (!isAdmin(u)) throw new HttpError(403, 'Owners only.');
+    return u;
+  }
+
+  return {
+    HttpError,
+    userFromRequest,
+    publicUser,
+    requireAdmin,
+
+    async signup(req, res, body, ip) {
+      checkRate(ip);
+      const username = validUsername(body.username);
+      const email = validEmail(body.email);
+      const password = validPassword(body.password);
+      const name = validName(body.name || body.username);
+      if (await db.get('SELECT id FROM users WHERE username = ?', [username])) throw new HttpError(409, 'That username is taken.');
+      if (await db.get('SELECT id FROM users WHERE email = ?', [email])) throw new HttpError(409, 'There’s already an account with that email. Try logging in.');
+      const user = {
+        id: crypto.randomUUID(), username, email, name,
+        color: COLORS[crypto.randomInt(COLORS.length)],
+        pass_hash: hashPassword(password), created_at: Date.now(),
+        avatar: validAvatar(body.avatar) || CHARACTERS[crypto.randomInt(CHARACTERS.length)],
+      };
+      await db.run('INSERT INTO users (id, username, email, name, color, pass_hash, created_at, avatar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [user.id, user.username, user.email, user.name, user.color, user.pass_hash, user.created_at, user.avatar]);
+      await startSession(res, req, user.id);
+      return publicUser(user);
+    },
+
+    async login(req, res, body, ip) {
+      checkRate(ip);
+      const login = clean(body.login, 200).toLowerCase().replace(/^@/, '');
+      const user = await db.get('SELECT * FROM users WHERE email = ? OR username = ?', [login, login]);
+      if (!user || !checkPassword(String(body.password || ''), user.pass_hash)) {
+        noteFailure(ip);
+        throw new HttpError(401, 'Wrong username/email or password.');
+      }
+      if (user.banned) throw new HttpError(403, 'This account has been suspended.');
+      await startSession(res, req, user.id);
+      return publicUser(user);
+    },
+
+    async logout(req, res) {
+      const token = parseCookies(req)[COOKIE];
+      if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
+      res.setHeader('Set-Cookie', COOKIE + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
+    },
+
+    async updateProfile(req, body) {
+      const u = await requireUser(req);
+      const name = body.name != null ? validName(body.name) : u.name;
+      const color = COLORS.includes(body.color) ? body.color : u.color;
+      const avatar = body.avatar != null ? (validAvatar(body.avatar) || u.avatar) : u.avatar;
+      await db.run('UPDATE users SET name = ?, color = ?, avatar = ? WHERE id = ?', [name, color, avatar, u.id]);
+      return publicUser(Object.assign(u, { name, color, avatar }));
+    },
+
+    // ---- favorites ----
+    async favorites(req) {
+      const u = await requireUser(req);
+      return db.all('SELECT feed, title, author, art FROM favorites WHERE user_id = ? ORDER BY created_at DESC', [u.id]);
+    },
+    async addFavorite(req, body) {
+      const u = await requireUser(req);
+      const feed = clean(body.feed, 2000);
+      if (!/^https?:\/\//i.test(feed)) throw new HttpError(400, 'Bad show');
+      const art = clean(body.art, 1000);
+      await db.run('INSERT INTO favorites (user_id, feed, title, author, art, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, feed) DO NOTHING',
+        [u.id, feed, clean(body.title, 200) || 'Podcast', clean(body.author, 200), /^https:\/\//i.test(art) ? art : '', Date.now()]);
+    },
+    async removeFavorite(req, feed) {
+      const u = await requireUser(req);
+      await db.run('DELETE FROM favorites WHERE user_id = ? AND feed = ?', [u.id, String(feed || '')]);
+    },
+
+    // ---- history & rooms (written by the room server) ----
+    async recordPlay(userId, media, room) {
+      await db.run('INSERT INTO history (id, user_id, media, room, played_at) VALUES (?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), userId, JSON.stringify(media), room, Date.now()]);
+    },
+    async recordRoom(userId, code) {
+      await db.run('INSERT INTO user_rooms (user_id, code, last_at) VALUES (?, ?, ?) ON CONFLICT (user_id, code) DO UPDATE SET last_at = excluded.last_at',
+        [userId, code, Date.now()]);
+    },
+    async history(req) {
+      const u = await requireUser(req);
+      const rows = await db.all('SELECT media, room, played_at FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT 30', [u.id]);
+      return rows.map((r) => ({ media: JSON.parse(r.media), room: r.room, at: Number(r.played_at) }));
+    },
+    async rooms(req) {
+      const u = await requireUser(req);
+      const rows = await db.all('SELECT code, last_at FROM user_rooms WHERE user_id = ? ORDER BY last_at DESC LIMIT 10', [u.id]);
+      return rows.map((r) => ({ code: r.code, at: Number(r.last_at) }));
+    },
+
+    // ---- friends ----
+    async friends(req, roomOf) {
+      const u = await requireUser(req);
+      const rows = await db.all(
+        'SELECT u.id, u.username, u.name, u.color, u.avatar FROM friends f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY u.name',
+        [u.id]);
+      return rows.map((f) => Object.assign(f, { room: roomOf(f.id) || null }));
+    },
+    async addFriend(req, body) {
+      const u = await requireUser(req);
+      const username = validUsername(body.username);
+      const f = await db.get('SELECT id, username, name, color, avatar FROM users WHERE username = ?', [username]);
+      if (!f) throw new HttpError(404, 'No one with that username.');
+      if (f.id === u.id) throw new HttpError(400, 'That’s you!');
+      await db.run('INSERT INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id, friend_id) DO NOTHING', [u.id, f.id, Date.now()]);
+      return f;
+    },
+    async removeFriend(req, id) {
+      const u = await requireUser(req);
+      await db.run('DELETE FROM friends WHERE user_id = ? AND friend_id = ?', [u.id, String(id || '')]);
+    },
+
+    // ---- account settings ----
+    async changePassword(req, body, ip) {
+      const u = await requireUser(req);
+      checkRate(ip);
+      if (!checkPassword(String(body.current || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Your current password is wrong.'); }
+      const next = validPassword(body.next);
+      await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(next), u.id]);
+    },
+    async deleteAccount(req, res, body, ip) {
+      const u = await requireUser(req);
+      checkRate(ip);
+      if (!checkPassword(String(body.password || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Wrong password.'); }
+      for (const [sql, args] of [
+        ['DELETE FROM sessions WHERE user_id = ?', [u.id]],
+        ['DELETE FROM favorites WHERE user_id = ?', [u.id]],
+        ['DELETE FROM history WHERE user_id = ?', [u.id]],
+        ['DELETE FROM user_rooms WHERE user_id = ?', [u.id]],
+        ['DELETE FROM friends WHERE user_id = ? OR friend_id = ?', [u.id, u.id]],
+        ['DELETE FROM users WHERE id = ?', [u.id]],
+      ]) await db.run(sql, args);
+      res.setHeader('Set-Cookie', COOKIE + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
+    },
+
+    // ---- reports (sent from inside a room) ----
+    async addReport(r) {
+      await db.run('INSERT INTO reports (id, reporter_id, reporter_name, reported_id, reported_name, room, reason, created_at, resolved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
+        [crypto.randomUUID(), r.reporterId, clean(r.reporterName, 40), r.reportedId, clean(r.reportedName, 40), r.room, clean(r.reason, 300) || 'No reason given', Date.now()]);
+    },
+
+    // ---- owner dashboard ----
+    admin: {
+      async stats() {
+        const week = Date.now() - 7 * 24 * 3600 * 1000;
+        const n = async (sql, args) => Number((await db.get(sql, args || [])).n);
+        return {
+          users: await n('SELECT COUNT(*) AS n FROM users'),
+          newUsers7d: await n('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', [week]),
+          plays7d: await n('SELECT COUNT(*) AS n FROM history WHERE played_at > ?', [week]),
+          openReports: await n('SELECT COUNT(*) AS n FROM reports WHERE resolved = 0'),
+          banned: await n('SELECT COUNT(*) AS n FROM users WHERE banned = 1'),
+        };
+      },
+      async users(q) {
+        q = clean(q, 100).toLowerCase();
+        const like = '%' + q.replace(/[%_]/g, '') + '%';
+        const rows = await db.all(
+          'SELECT id, username, name, email, color, avatar, created_at, banned FROM users WHERE LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(name) LIKE ? ORDER BY created_at DESC LIMIT 100',
+          [like, like, like]);
+        return rows.map((r) => Object.assign(r, { created_at: Number(r.created_at), banned: !!Number(r.banned) }));
+      },
+      async setBanned(id, banned) {
+        const r = await db.run('UPDATE users SET banned = ? WHERE id = ?', [banned ? 1 : 0, String(id || '')]);
+        if (!r.changes) throw new HttpError(404, 'No such user.');
+        if (banned) await db.run('DELETE FROM sessions WHERE user_id = ?', [String(id)]);
+      },
+      async reports() {
+        const rows = await db.all('SELECT * FROM reports WHERE resolved = 0 ORDER BY created_at DESC LIMIT 100');
+        return rows.map((r) => Object.assign(r, { created_at: Number(r.created_at) }));
+      },
+      async resolveReport(id) {
+        await db.run('UPDATE reports SET resolved = 1 WHERE id = ?', [String(id || '')]);
+      },
+    },
+  };
+}
+
+module.exports = { createAccounts, HttpError, CHARACTERS };

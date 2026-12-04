@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Huddle</title>
+<meta name="description" content="Listen to podcasts and YouTube together, in sync, and talk while you listen.">
+<meta name="theme-color" content="#0b0b10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Huddle">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- ============ Welcome / join ============ -->
+<div id="lobby" class="lobby">
+  <div class="mosaic" id="lobbyArt" aria-hidden="true"></div>
+  <div class="lobby-shade" aria-hidden="true"></div>
+  <div class="lobby-inner">
+    <div class="lobby-top">
+      <div class="logo-row"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Huddle</span></div>
+      <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
+    </div>
+    <h1 class="lobby-title">Listen together.<br>Talk while you do.</h1>
+    <p class="lobby-sub">Pick a podcast or YouTube video, invite up to 3 friends, and hear it at the same moment while you chat by voice and video.</p>
+    <div class="join-card">
+      <div class="welcome-back" id="welcomeBack" hidden></div>
+      <div class="seg" id="authSeg" role="tablist" aria-label="How to join">
+        <button type="button" role="tab" class="seg-btn" data-mode="signup" aria-selected="false">Sign up</button>
+        <button type="button" role="tab" class="seg-btn" data-mode="login" aria-selected="false">Log in</button>
+        <button type="button" role="tab" class="seg-btn active" data-mode="guest" aria-selected="true">Guest</button>
+      </div>
+      <form id="joinForm" class="stack" novalidate>
+        <div id="authFields" class="stack"></div>
+        <label class="field"><span>Room code <em>(optional)</em></span>
+          <input id="roomInput" maxlength="12" placeholder="Leave blank to start a new room" autocapitalize="characters" autocomplete="off">
+        </label>
+        <button class="btn primary lg" type="submit" id="joinBtn">Start listening</button>
+        <p id="lobbyError" class="error" role="alert" hidden></p>
+        <p class="fine">We'll ask to use your microphone so you can talk. Headphones work best.</p>
+        <button type="button" class="link-btn" id="lobbyLogout" hidden>Not you? Log out</button>
+        <p class="fine center">By joining you agree to the <button type="button" class="inline-link" data-legal>Terms &amp; Privacy Policy</button>.</p>
+      </form>
+    </div>
+    <p class="fine install-hint" id="installHint"></p>
+  </div>
+</div>
+
+<!-- ============ App ============ -->
+<div id="app" class="shell" hidden>
+  <header class="appbar">
+    <div class="logo-row small"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Huddle</span></div>
+    <div class="appbar-right">
+      <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
+      <span class="room-chip" title="Room code"><strong id="roomCode">——</strong></span>
+      <button class="icon-btn accent" id="inviteBtn" aria-label="Invite friends">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Home -->
+  <main class="screen" id="screenHome" aria-label="Home">
+    <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
+      <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
+      <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
+    </div>
+    <nav class="cats" id="cats" aria-label="Categories"></nav>
+
+    <div id="homeMain" class="stack-lg">
+      <section class="spotlight" id="spotlight" aria-label="Featured podcasts" aria-roledescription="carousel" hidden>
+        <div class="spot-track" id="spotTrack"></div>
+        <button class="spot-nav prev" id="spotPrev" aria-label="Previous featured show"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="spot-nav next" id="spotNext" aria-label="Next featured show"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+        <div class="spot-dots" id="spotDots"></div>
+      </section>
+
+      <form class="yt-card" id="ytForm">
+        <div class="yt-top">
+          <span class="yt-badge" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span>
+          <div class="yt-text"><strong>Got a YouTube link?</strong><span class="muted">Paste it and it plays for everyone.</span></div>
+        </div>
+        <div class="yt-row">
+          <input id="ytInput" inputmode="url" aria-label="YouTube link" placeholder="Paste YouTube link">
+          <button class="btn primary" type="submit">Play</button>
+        </div>
+      </form>
+
+      <div id="browse" class="stack-lg"></div>
+    </div>
+
+    <section id="catView" class="stack" hidden aria-live="polite">
+      <div class="section-head"><h2 id="catTitle">Category</h2></div>
+      <div id="catGrid" class="grid-tiles"></div>
+    </section>
+  </main>
+
+  <!-- Search -->
+  <main class="screen" id="screenSearch" aria-label="Search" hidden>
+    <h1 class="screen-title">Search</h1>
+    <form id="searchForm" class="search" role="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="searchInput" type="search" enterkeyhint="search" aria-label="Search" placeholder="Shows, topics, or a YouTube link">
+    </form>
+    <div class="seg" id="searchTabs" role="tablist">
+      <button role="tab" class="seg-btn active" data-kind="podcasts" aria-selected="true">Podcasts</button>
+      <button role="tab" class="seg-btn" data-kind="youtube" aria-selected="false">YouTube</button>
+    </div>
+    <div id="results" class="grid-tiles" aria-live="polite"></div>
+  </main>
+
+  <!-- Room -->
+  <main class="screen" id="screenRoom" aria-label="Room" hidden>
+    <div class="room-head">
+      <h1 class="screen-title">In the room <span class="count" id="peerCount">1/4</span></h1>
+      <button class="btn" id="inviteBtn2">Invite friends</button>
+    </div>
+    <ul id="people" class="people"></ul>
+    <div class="mic-row">
+      <button class="btn talk" id="talkBtn">Hold to talk</button>
+      <button class="mic" id="muteBtn" aria-label="Mute microphone" aria-pressed="false"></button>
+      <button class="mic" id="camBtn" aria-label="Turn camera on" aria-pressed="false"></button>
+    </div>
+    <div class="card switches">
+      <label class="switch"><span>Push to talk</span><input type="checkbox" id="pttToggle"><span class="track" aria-hidden="true"></span></label>
+      <label class="switch"><span>Lower the show when someone talks</span><input type="checkbox" id="duckToggle" checked><span class="track" aria-hidden="true"></span></label>
+    </div>
+    <p class="fine" id="voiceState">Connecting…</p>
+
+    <div class="seg" role="tablist">
+      <button role="tab" class="seg-btn active" data-pane="chatPane" aria-selected="true">Chat <span class="dot" id="chatDot" hidden></span></button>
+      <button role="tab" class="seg-btn" data-pane="queuePane" aria-selected="false">Up next <span class="count" id="queueCount">0</span></button>
+    </div>
+    <div class="pane" id="chatPane">
+      <div id="log" class="log" aria-live="polite"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" maxlength="300" aria-label="Chat message" placeholder="Say something…" autocomplete="off" enterkeyhint="send">
+        <button class="icon-btn accent" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
+      </form>
+    </div>
+    <div class="pane" id="queuePane" hidden>
+      <ol id="queue" class="queue"></ol>
+    </div>
+    <button class="btn ghost leave" id="leaveBtn">Leave room</button>
+  </main>
+
+  <!-- You (profile) -->
+  <main class="screen" id="screenYou" aria-label="Your profile" hidden>
+    <div id="youGuest" class="stack" hidden>
+      <h1 class="screen-title">You’re a guest</h1>
+      <p class="muted">Create a free account to save favorite shows, see what you’ve listened to, keep your rooms and add friends.</p>
+      <div class="card pad stack">
+        <div class="seg" id="youAuthSeg" role="tablist" aria-label="Account">
+          <button type="button" role="tab" class="seg-btn active" data-mode="signup" aria-selected="true">Sign up</button>
+          <button type="button" role="tab" class="seg-btn" data-mode="login" aria-selected="false">Log in</button>
+        </div>
+        <form id="youAuthForm" class="stack" novalidate>
+          <div id="youAuthFields" class="stack"></div>
+          <button class="btn primary lg" type="submit" id="youAuthBtn">Create account</button>
+          <p id="youAuthError" class="error" role="alert" hidden></p>
+        </form>
+      </div>
+    </div>
+
+    <div id="youUser" class="stack-lg" hidden>
+      <div class="profile-head">
+        <span class="av xl" id="youAv"></span>
+        <div class="profile-text">
+          <h1 id="youName"></h1>
+          <span class="muted" id="youHandle"></span>
+        </div>
+        <button class="btn small" id="youEdit">Edit</button>
+      </div>
+      <form id="editForm" class="card pad stack" hidden>
+        <label class="field"><span>Display name</span><input id="editName" maxlength="24" autocomplete="nickname"></label>
+        <div class="field"><span>Your character</span><div id="editChars"></div></div>
+        <div class="row-btns"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" id="editCancel">Cancel</button></div>
+      </form>
+
+      <section class="stack"><div class="section-head"><h2>Favorite shows</h2></div><div id="favRow" class="row"></div></section>
+      <section class="stack"><div class="section-head"><h2>Friends</h2></div>
+        <form id="friendForm" class="chat-form"><input id="friendInput" placeholder="Add by username" aria-label="Friend's username" autocapitalize="none" autocomplete="off"><button class="btn primary" type="submit">Add</button></form>
+        <ul id="friendList" class="list"></ul>
+      </section>
+      <section class="stack"><div class="section-head"><h2>Recently played</h2></div><ul id="historyList" class="list"></ul></section>
+      <section class="stack"><div class="section-head"><h2>Your rooms</h2></div><div id="roomList" class="chips"></div></section>
+
+      <button class="owner-card" id="ownerBtn" hidden>
+        <span class="owner-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <span class="donate-text"><strong>Owner dashboard</strong><span class="muted">Users, live rooms, reports and bans</span></span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+
+      <section class="stack">
+        <div class="section-head"><h2>Settings</h2></div>
+        <div class="card settings">
+          <details>
+            <summary>Change password</summary>
+            <form id="pwForm" class="stack">
+              <label class="field"><span>Current password</span><input id="pwCurrent" type="password" autocomplete="current-password"></label>
+              <label class="field"><span>New password</span><input id="pwNext" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>
+              <button class="btn primary" type="submit">Update password</button>
+            </form>
+          </details>
+          <details>
+            <summary>Delete account</summary>
+            <form id="delForm" class="stack">
+              <p class="muted small-text">This permanently deletes your account, favorites, history and friends. It can’t be undone.</p>
+              <label class="field"><span>Type your password to confirm</span><input id="delPassword" type="password" autocomplete="current-password"></label>
+              <button class="btn danger" type="submit">Delete my account</button>
+            </form>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <a class="donate-card" href="#" target="_blank" rel="noopener">
+      <span class="donate-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg></span>
+      <span class="donate-text"><strong>Buy Huddle a coffee</strong><span class="muted">One-time or monthly. It keeps Huddle free for everyone.</span></span>
+      <span class="btn primary small">Support</span>
+    </a>
+    <button class="btn ghost leave" id="logoutBtn" hidden>Log out</button>
+    <button class="link-btn" data-legal>Privacy &amp; Terms</button>
+  </main>
+
+  <!-- Mini player -->
+  <div class="mini" id="mini" hidden>
+    <button class="mini-open" id="miniOpen" aria-label="Open now playing">
+      <span class="mini-art" id="miniArt"></span>
+      <span class="mini-text"><span class="mini-title" id="miniTitle"></span><span class="mini-show" id="miniShow"></span></span>
+    </button>
+    <button class="mini-play" id="miniPlay" aria-label="Play for everyone"></button>
+    <div class="mini-progress"><div id="miniFill"></div></div>
+  </div>
+
+  <!-- Tab bar -->
+  <nav class="tabbar" aria-label="Main">
+    <button class="tab active" data-screen="screenHome" aria-current="page">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span>
+    </button>
+    <button class="tab" data-screen="screenSearch">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>Search</span>
+    </button>
+    <button class="tab" data-screen="screenRoom">
+      <span class="tab-ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="badge" id="roomBadge" hidden></span></span><span>Room</span>
+    </button>
+    <button class="tab" data-screen="screenYou">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span>You</span>
+    </button>
+  </nav>
+
+  <!-- Now playing (full screen) -->
+  <section class="np" id="np" aria-label="Now playing" aria-hidden="true">
+    <div class="np-bg" id="npBg" aria-hidden="true"></div>
+    <div class="np-inner">
+      <div class="np-top">
+        <button class="icon-btn" id="npClose" aria-label="Close now playing"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <span class="np-label" id="nowKind">Now playing</span>
+        <a class="donate icon-only" href="#" target="_blank" rel="noopener" aria-label="Donate"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg></a>
+        <button class="icon-btn" id="npRoom" aria-label="Open room"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+      </div>
+      <div class="np-media">
+        <div class="np-art" id="art"></div>
+        <div id="ytWrap" class="yt-wrap" hidden><div id="ytPlayer"></div></div>
+      </div>
+      <div class="faces" id="npFaces" aria-label="People in the room"></div>
+      <div class="np-meta">
+        <h2 class="np-title" id="nowTitle"></h2>
+        <p class="np-show" id="nowShow"></p>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress" id="progress" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="progressFill"></div><div class="progress-knob" id="progressKnob"></div></div>
+        <div class="times"><span id="tNow">0:00</span><span class="sync" id="syncBadge"></span><span id="tDur">0:00</span></div>
+      </div>
+      <div class="controls">
+        <button class="ctl" id="back15" aria-label="Back 15 seconds"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><small>15</small></button>
+        <button class="play" id="playBtn" aria-label="Play for everyone"></button>
+        <button class="ctl" id="fwd30" aria-label="Forward 30 seconds"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><small>30</small></button>
+      </div>
+      <div class="np-bottom">
+        <button class="mic small" id="npMute" aria-label="Mute microphone"></button>
+        <button class="mic small" id="npCam" aria-label="Turn camera on" aria-pressed="false"></button>
+        <button class="btn small" id="skipBtn">Play next</button>
+      </div>
+      <label class="vol"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/></svg><input id="volume" type="range" min="0" max="100" value="80" aria-label="Your volume"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></label>
+      <p id="unlock" class="unlock" hidden><button class="btn primary" id="unlockBtn">Tap to turn on sound</button></p>
+    </div>
+  </section>
+
+  <!-- Show details (full screen) -->
+  <section class="page" id="showPage" aria-label="Show details" aria-hidden="true">
+    <div class="page-bar">
+      <button class="icon-btn" id="showBack" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
+    </div>
+    <div class="page-scroll">
+      <div class="show-hero">
+        <div class="show-bg" id="showBg" aria-hidden="true"></div>
+        <img id="modalArt" class="show-art" alt="">
+        <span class="eyebrow">Podcast</span>
+        <h1 id="modalTitle" class="show-title"></h1>
+        <p id="modalAuthor" class="muted"></p>
+      </div>
+      <div class="show-body">
+        <div class="row-btns">
+          <button class="btn primary lg grow" id="modalPlayLatest" disabled>Play latest for everyone</button>
+          <button class="fav-btn" id="favBtn" aria-label="Save to favorites" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg></button>
+        </div>
+        <p id="modalAbout" class="about"></p>
+        <h2 class="ep-head">Episodes</h2>
+        <div id="modalEpisodes" class="episodes"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Owner dashboard (full screen) -->
+<section class="page" id="adminPage" aria-label="Owner dashboard" aria-hidden="true">
+  <div class="page-bar solid">
+    <button class="icon-btn" data-back="admin" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <strong class="page-title">Owner dashboard</strong>
+    <button class="icon-btn" id="adminRefresh" aria-label="Refresh"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  </div>
+  <div class="page-scroll padded">
+    <div class="stats" id="adminStats"></div>
+    <section class="stack"><div class="section-head"><h2>Reports</h2></div><ul class="list" id="adminReports"></ul></section>
+    <section class="stack"><div class="section-head"><h2>Live rooms</h2></div><ul class="list" id="adminRooms"></ul></section>
+    <section class="stack">
+      <div class="section-head"><h2>Users</h2></div>
+      <form class="search" id="adminSearch" role="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="adminQ" type="search" placeholder="Search name, username or email" aria-label="Search users">
+      </form>
+      <ul class="list" id="adminUsers"></ul>
+    </section>
+  </div>
+</section>
+
+<!-- Privacy & Terms (full screen) -->
+<section class="page" id="legalPage" aria-label="Privacy and terms" aria-hidden="true">
+  <div class="page-bar solid">
+    <button class="icon-btn" data-back="legal" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <strong class="page-title">Privacy &amp; Terms</strong>
+    <span style="width:44px"></span>
+  </div>
+  <div class="page-scroll padded legal">
+    <h2>Privacy</h2>
+    <p><strong>What we store.</strong> If you create an account: your display name, username, email, a scrambled (hashed) version of your password, your favorite shows, what you play in rooms, rooms you join, and your friends list. Guests are not stored; a guest’s name only lives in the room while they’re in it.</p>
+    <p><strong>Voice and video.</strong> Calls go directly between the people in a room. Huddle’s server does not record or store voice, video or chat.</p>
+    <p><strong>Cookies.</strong> One cookie keeps you logged in. No ads, no tracking cookies.</p>
+    <p><strong>Who sees what.</strong> People in your room see your name, your camera if you turn it on, and hear your mic. Friends can see which room you’re in. The app owner can see account details to keep Huddle safe.</p>
+    <p><strong>Your choices.</strong> You can change your password or delete your account any time from the You tab. Deleting removes your account and everything saved with it.</p>
+    <p><strong>Other services.</strong> Podcast information comes from Apple Podcasts and the shows’ own feeds; videos play from YouTube under YouTube’s terms. Donations are handled by the payment provider, not by Huddle.</p>
+    <h2>Terms</h2>
+    <p>Be kind. Don’t harass, threaten or impersonate anyone, and don’t share illegal or sexual content. Use the Report button on someone’s card if something’s wrong; the owner can remove people and suspend accounts.</p>
+    <p>Huddle plays podcasts and videos from their original sources; it doesn’t host them. Respect creators’ rights and don’t record or re-upload what you hear.</p>
+    <p>Huddle is provided as-is, without guarantees. You must be at least 13 to use it.</p>
+    <p class="fine">Questions or requests: contact the owner of this Huddle.</p>
+  </div>
+</section>
+
+<!-- Report sheet -->
+<div class="sheet" id="reportSheet" hidden role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+  <div class="sheet-backdrop" data-close-report></div>
+  <form class="sheet-card stack" id="reportForm">
+    <h2 id="reportTitle">Report</h2>
+    <p class="muted">Reports go privately to the owner of Huddle.</p>
+    <div class="reasons" id="reportReasons" role="radiogroup" aria-label="Reason"></div>
+    <label class="field"><span>Anything else? <em>(optional)</em></span><input id="reportDetail" maxlength="200"></label>
+    <div class="row-btns"><button class="btn primary grow" type="submit">Send report</button><button class="btn" type="button" data-close-report>Cancel</button></div>
+  </form>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/characters.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

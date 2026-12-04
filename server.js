@@ -1,0 +1,632 @@
+// Huddle server.
+// Serves the app, runs accounts, keeps each room's playback in sync, relays the
+// voice/video call handshake (the media itself goes browser-to-browser), and
+// proxies podcast / YouTube lookups.
+//
+// Run:  npm start             (Node 22.13 or newer)
+// Env:  see README.md — PORT, DATABASE_URL, DATA_DIR, DONATE_URL,
+//       YOUTUBE_API_KEY, TURN_URL / TURN_USERNAME / TURN_CREDENTIAL
+
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { open } = require('./db');
+const { createAccounts, CHARACTERS } = require('./accounts');
+
+let accounts; // set once the database is open (see bottom of file)
+
+const PORT = Number(process.env.PORT) || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const MAX_PEERS = 4;
+const COLORS = ['#ff5e3a', '#ffc46b', '#8ab4ff', '#ff8fb1'];
+
+const rooms = new Map(); // code -> room
+
+function getRoom(code) {
+  let room = rooms.get(code);
+  if (!room) {
+    room = {
+      code,
+      peers: new Map(), // id -> peer
+      state: { media: null, playing: false, pos: 0, at: Date.now() },
+      queue: [],
+      log: [],
+    };
+    rooms.set(code, room);
+  }
+  return room;
+}
+
+function publicPeer(p) {
+  return { id: p.id, name: p.name, color: p.color, avatar: p.avatar, muted: p.muted, cam: p.cam, guest: !p.userId };
+}
+
+function sse(res, msg) {
+  try { res.write('data: ' + JSON.stringify(msg) + '\n\n'); } catch (_) { /* closed */ }
+}
+
+function broadcast(room, msg, exceptId) {
+  for (const p of room.peers.values()) if (p.id !== exceptId) sse(p.res, msg);
+}
+
+function addLog(room, text) {
+  const entry = { t: Date.now(), text };
+  room.log.push(entry);
+  if (room.log.length > 60) room.log.shift();
+  broadcast(room, { type: 'log', entry });
+}
+
+function currentPos(state) {
+  return state.playing ? state.pos + (Date.now() - state.at) / 1000 : state.pos;
+}
+
+function clean(str, max) {
+  return String(str == null ? '' : str).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+}
+
+function cleanMedia(m) {
+  if (!m || typeof m !== 'object') return null;
+  const kind = m.kind === 'youtube' ? 'youtube' : 'audio';
+  const src = clean(m.src, 2000);
+  if (!src) return null;
+  if (kind === 'youtube' && !/^[A-Za-z0-9_-]{6,20}$/.test(src)) return null;
+  if (kind === 'audio' && !/^https?:\/\//i.test(src)) return null;
+  const art = clean(m.art, 1000);
+  return {
+    kind, src,
+    title: clean(m.title, 200) || 'Untitled',
+    show: clean(m.show, 200),
+    art: /^https:\/\//i.test(art) ? art : '',
+  };
+}
+
+function iceServers() {
+  const list = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  if (process.env.TURN_URL) {
+    list.push({
+      urls: process.env.TURN_URL.split(',').map((s) => s.trim()),
+      username: process.env.TURN_USERNAME || '',
+      credential: process.env.TURN_CREDENTIAL || '',
+    });
+  }
+  return list;
+}
+
+// ---- live connection (Server-Sent Events) ----
+// ---- moderation ----
+const closedRooms = new Map(); // code -> reopen time
+
+function kick(room, peer, type) {
+  sse(peer.res, { type });   // the app stops reconnecting when it sees this
+  try { peer.res.end(); } catch (_) { /* already closed */ }
+}
+
+function closeRoom(code) {
+  const room = rooms.get(code);
+  if (!room) throw Object.assign(new Error('That room isn’t open.'), { status: 404 });
+  for (const p of [...room.peers.values()]) kick(room, p, 'closed');
+  rooms.delete(code);
+  closedRooms.set(code, Date.now() + 30 * 60 * 1000);
+}
+
+function kickUser(userId) {
+  for (const room of rooms.values()) for (const p of [...room.peers.values()]) if (p.userId === userId) kick(room, p, 'kicked');
+}
+
+function liveRooms() {
+  return [...rooms.values()].filter((r) => r.peers.size).map((r) => ({
+    code: r.code,
+    people: [...r.peers.values()].map((p) => ({ name: p.name, guest: !p.userId, userId: p.userId })),
+    nowPlaying: r.state.media ? { title: r.state.media.title, show: r.state.media.show, kind: r.state.media.kind, playing: r.state.playing } : null,
+  }));
+}
+
+// The room a signed-in user is in right now, if any (for the friends list).
+function roomOf(userId) {
+  for (const room of rooms.values()) for (const p of room.peers.values()) if (p.userId === userId) return room.code;
+  return null;
+}
+
+function recordPlays(room, media) {
+  for (const p of room.peers.values()) {
+    if (p.userId) accounts.recordPlay(p.userId, media, room.code).catch((e) => console.error('history:', e.message));
+  }
+}
+
+function handleEvents(req, res, url, user) {
+  const code = clean(url.searchParams.get('room'), 16).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!code) { res.writeHead(400); return res.end('missing room'); }
+  const room = getRoom(code);
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write('retry: 3000\n\n');
+
+  if ((closedRooms.get(code) || 0) > Date.now()) {
+    sse(res, { type: 'closed' });
+    return res.end();
+  }
+  if (room.peers.size >= MAX_PEERS) {
+    sse(res, { type: 'full', max: MAX_PEERS });
+    return res.end();
+  }
+
+  const used = new Set([...room.peers.values()].map((p) => p.color));
+  const peer = {
+    id: crypto.randomUUID(),
+    token: crypto.randomBytes(16).toString('hex'),
+    userId: user ? user.id : null,
+    name: user ? user.name : (clean(url.searchParams.get('name'), 24) || 'Guest'),
+    color: user && !used.has(user.color) ? user.color : (COLORS.find((c) => !used.has(c)) || COLORS[0]),
+    avatar: user ? (user.avatar || '') : (CHARACTERS.includes(url.searchParams.get('avatar')) ? url.searchParams.get('avatar') : ''),
+    muted: false,
+    cam: false,
+    res,
+  };
+  if (user) accounts.recordRoom(user.id, code).catch((e) => console.error('rooms:', e.message));
+
+  sse(res, {
+    type: 'welcome',
+    you: peer.id,
+    token: peer.token,
+    color: peer.color,
+    serverTime: Date.now(),
+    peers: [...room.peers.values()].map(publicPeer),
+    state: room.state,
+    queue: room.queue,
+    log: room.log,
+    config: { iceServers: iceServers(), youtubeSearch: !!process.env.YOUTUBE_API_KEY, maxPeers: MAX_PEERS },
+  });
+
+  room.peers.set(peer.id, peer);
+  broadcast(room, { type: 'join', peer: publicPeer(peer) }, peer.id);
+  addLog(room, '@' + peer.name + ' joined the room');
+
+  const ping = setInterval(() => sse(res, { type: 'ping', t: Date.now() }), 15000);
+
+  req.on('close', () => {
+    clearInterval(ping);
+    if (room.peers.get(peer.id) !== peer) return;
+    room.peers.delete(peer.id);
+    broadcast(room, { type: 'leave', id: peer.id });
+    addLog(room, '@' + peer.name + ' left');
+    if (room.peers.size === 0) {
+      // keep an empty room around for 30 minutes so people can come back
+      setTimeout(() => { if (room.peers.size === 0) rooms.delete(code); }, 30 * 60 * 1000);
+    }
+  });
+}
+
+// ---- actions sent by a browser ----
+function handleSend(body) {
+  const room = rooms.get(String(body.room || '').toUpperCase());
+  if (!room) return [404, { error: 'no such room' }];
+  const peer = room.peers.get(body.id);
+  if (!peer || peer.token !== body.token) return [403, { error: 'not in room' }];
+  const st = room.state;
+
+  switch (body.type) {
+    case 'signal': {
+      const target = room.peers.get(body.to);
+      if (target) sse(target.res, { type: 'signal', from: peer.id, data: body.data });
+      return [200, { ok: true }];
+    }
+    case 'control': {
+      const now = Date.now();
+      if (body.action === 'load') {
+        const media = cleanMedia(body.media);
+        if (!media) return [400, { error: 'bad media' }];
+        room.state = { media, playing: true, pos: 0, at: now };
+        addLog(room, '@' + peer.name + ' started "' + media.title + '"');
+        recordPlays(room, media);
+      } else if (!st.media) {
+        return [200, { ok: true }];
+      } else if (body.action === 'play') {
+        st.pos = Number.isFinite(body.pos) ? Math.max(0, body.pos) : currentPos(st);
+        st.playing = true; st.at = now;
+        addLog(room, '@' + peer.name + ' hit play');
+      } else if (body.action === 'pause') {
+        st.pos = Number.isFinite(body.pos) ? Math.max(0, body.pos) : currentPos(st);
+        st.playing = false; st.at = now;
+        addLog(room, '@' + peer.name + ' paused at ' + fmt(st.pos));
+      } else if (body.action === 'seek') {
+        if (!Number.isFinite(body.pos)) return [400, { error: 'bad pos' }];
+        st.pos = Math.max(0, body.pos); st.at = now;
+        addLog(room, '@' + peer.name + ' jumped to ' + fmt(st.pos));
+      } else if (body.action === 'next') {
+        // only advance if the thing that ended is still what's playing
+        if (body.src && body.src !== st.media.src) return [200, { ok: true }];
+        const next = room.queue.shift();
+        room.state = next ? { media: next, playing: true, pos: 0, at: now }
+                          : { media: st.media, playing: false, pos: 0, at: now };
+        if (next) { addLog(room, 'up next: "' + next.title + '"'); recordPlays(room, next); }
+        broadcast(room, { type: 'queue', queue: room.queue });
+      } else {
+        return [400, { error: 'bad action' }];
+      }
+      broadcast(room, { type: 'state', state: room.state, t: now });
+      return [200, { ok: true }];
+    }
+    case 'queue': {
+      if (body.action === 'add') {
+        const media = cleanMedia(body.media);
+        if (!media) return [400, { error: 'bad media' }];
+        if (room.queue.length >= 50) return [400, { error: 'queue full' }];
+        room.queue.push(media);
+        addLog(room, '@' + peer.name + ' queued "' + media.title + '"');
+      } else if (body.action === 'remove') {
+        const i = Number(body.index);
+        if (Number.isInteger(i) && i >= 0 && i < room.queue.length) room.queue.splice(i, 1);
+      }
+      broadcast(room, { type: 'queue', queue: room.queue });
+      return [200, { ok: true }];
+    }
+    case 'chat': {
+      const text = clean(body.text, 300);
+      if (text) broadcast(room, { type: 'chat', from: peer.id, name: peer.name, color: peer.color, avatar: peer.avatar, text, t: Date.now() });
+      return [200, { ok: true }];
+    }
+    case 'mute': {
+      peer.muted = !!body.on;
+      broadcast(room, { type: 'peer', peer: publicPeer(peer) });
+      return [200, { ok: true }];
+    }
+    case 'cam': {
+      peer.cam = !!body.on;
+      broadcast(room, { type: 'peer', peer: publicPeer(peer) });
+      return [200, { ok: true }];
+    }
+    case 'report': {
+      const target = room.peers.get(body.to);
+      if (!target || target === peer) return [400, { error: 'Nobody to report' }];
+      accounts.addReport({
+        reporterId: peer.userId, reporterName: peer.name,
+        reportedId: target.userId, reportedName: target.name,
+        room: room.code, reason: body.reason,
+      }).catch((e) => console.error('report:', e.message));
+      return [200, { ok: true }];
+    }
+    default:
+      return [400, { error: 'unknown type' }];
+  }
+}
+
+function fmt(s) {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
+}
+
+// ---- search ----
+async function searchPodcasts(q) {
+  const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=20&term=' + encodeURIComponent(q));
+  if (!r.ok) throw new Error('podcast search failed');
+  const j = await r.json();
+  return (j.results || []).filter((x) => x.feedUrl).map((x) => ({
+    id: x.collectionId,
+    title: x.collectionName,
+    author: x.artistName,
+    art: x.artworkUrl600 || x.artworkUrl100 || '',
+    feed: x.feedUrl,
+  }));
+}
+
+// ---- browse: Apple's top shows per genre, cached ----
+const GENRES = {
+  top: { name: 'Top Charts', id: null },
+  comedy: { name: 'Comedy', id: 1303 },
+  truecrime: { name: 'True Crime', id: 1488 },
+  news: { name: 'News', id: 1489 },
+  tech: { name: 'Technology', id: 1318 },
+  islamic: { name: 'Islamic', id: 1440, q: 'islam' },
+  society: { name: 'Society & Culture', id: 1324 },
+  sports: { name: 'Sports', id: 1545 },
+  business: { name: 'Business', id: 1321 },
+  history: { name: 'History', id: 1487 },
+  science: { name: 'Science', id: 1533 },
+  health: { name: 'Health & Fitness', id: 1512 },
+  tv: { name: 'TV & Film', id: 1309 },
+  music: { name: 'Music', id: 1310 },
+  education: { name: 'Education', id: 1304 },
+  fiction: { name: 'Fiction', id: 1483 },
+  arts: { name: 'Arts', id: 1301 },
+};
+const browseCache = new Map(); // key -> {t, data}
+
+function bigArt(url) {
+  // Apple artwork URLs end in e.g. /100x100bb.jpg — ask for a sharper one
+  return String(url || '').replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/600x600bb.$2');
+}
+
+async function browseGenre(key) {
+  const g = GENRES[key];
+  if (!g) throw new Error('unknown genre');
+  const hit = browseCache.get(key);
+  if (hit && Date.now() - hit.t < 6 * 3600 * 1000) return hit.data;
+
+  let shows = [];
+  try {
+    const r = await fetch('https://itunes.apple.com/us/rss/toppodcasts/limit=40/' + (g.id ? 'genre=' + g.id + '/' : '') + 'json');
+    if (r.ok) {
+      const j = await r.json();
+      const entries = (j.feed && j.feed.entry) || [];
+      const ids = entries.map((e) => e.id && e.id.attributes && e.id.attributes['im:id']).filter(Boolean);
+      if (ids.length) {
+        const look = await fetch('https://itunes.apple.com/lookup?entity=podcast&id=' + ids.join(','));
+        const lj = look.ok ? await look.json() : { results: [] };
+        const byId = new Map((lj.results || []).map((x) => [String(x.collectionId), x]));
+        shows = ids.map((id) => byId.get(String(id))).filter((x) => x && x.feedUrl).map((x) => ({
+          id: x.collectionId, title: x.collectionName, author: x.artistName,
+          art: bigArt(x.artworkUrl600 || x.artworkUrl100), feed: x.feedUrl,
+        }));
+      }
+    }
+  } catch (_) { /* fall back below */ }
+
+  if (shows.length < 6) {
+    // fallback: plain search on the genre name
+    const more = await searchPodcasts(g.q || (g.id ? g.name : 'podcast'));
+    const seen = new Set(shows.map((s) => s.id));
+    for (const s of more) if (!seen.has(s.id)) { shows.push(Object.assign({}, s, { art: bigArt(s.art) })); seen.add(s.id); }
+  }
+  const data = { key, name: g.name, shows: shows.slice(0, 40) };
+  if (shows.length) browseCache.set(key, { t: Date.now(), data });
+  return data;
+}
+
+function isPrivateHost(host) {
+  host = host.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
+    /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+    host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80');
+}
+
+function pick(block, re) {
+  const m = block.match(re);
+  if (!m) return '';
+  return decode(m[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, '$1')).trim();
+}
+
+function decode(s) {
+  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&');
+}
+
+async function fetchEpisodes(feedUrl) {
+  let u;
+  try { u = new URL(feedUrl); } catch (_) { throw new Error('bad feed url'); }
+  if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) throw new Error('bad feed url');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  let text;
+  try {
+    const r = await fetch(u, { signal: ctrl.signal, headers: { 'User-Agent': 'Huddle/1.0' } });
+    if (!r.ok) throw new Error('feed returned ' + r.status);
+    text = (await r.text()).slice(0, 8 * 1024 * 1024);
+  } finally { clearTimeout(timer); }
+  const channelArt = (text.match(/<itunes:image[^>]*href="([^"]+)"/i) || [])[1] || '';
+  const head = text.split(/<item[\s>]/i)[0];
+  const show = pick(head, /<title[^>]*>([\s\S]*?)<\/title>/i);
+  const about = stripHtml(pick(head, /<itunes:summary[^>]*>([\s\S]*?)<\/itunes:summary>/i) ||
+    pick(head, /<description[^>]*>([\s\S]*?)<\/description>/i)).slice(0, 1200);
+  const items = text.split(/<item[\s>]/i).slice(1, 101);
+  const episodes = [];
+  for (const block of items) {
+    const enc = block.match(/<enclosure[^>]*url="([^"]+)"/i);
+    if (!enc) continue;
+    episodes.push({
+      title: pick(block, /<title[^>]*>([\s\S]*?)<\/title>/i) || 'Untitled episode',
+      about: stripHtml(pick(block, /<itunes:summary[^>]*>([\s\S]*?)<\/itunes:summary>/i) ||
+        pick(block, /<description[^>]*>([\s\S]*?)<\/description>/i)).slice(0, 280),
+      src: decode(enc[1]),
+      date: pick(block, /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i),
+      duration: pick(block, /<itunes:duration[^>]*>([\s\S]*?)<\/itunes:duration>/i),
+      art: decode((block.match(/<itunes:image[^>]*href="([^"]+)"/i) || [])[1] || channelArt),
+    });
+  }
+  return { show: decode(show), art: decode(channelArt), about, episodes };
+}
+
+function stripHtml(s) {
+  return decode(String(s || '').replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ').replace(/<[^>]+>/g, ''))
+    .replace(/\s+/g, ' ').trim();
+}
+
+const ytCache = new Map();
+async function searchYouTube(q, opts) {
+  opts = opts || {};
+  const key = process.env.YOUTUBE_API_KEY;
+  if (!key) throw new Error('YouTube search is not set up on this server');
+  const cacheKey = JSON.stringify([q, opts]);
+  const hit = ytCache.get(cacheKey);
+  // YouTube's free quota is ~100 searches a day, so cache generously
+  if (hit && Date.now() - hit.t < (opts.live ? 30 : 6 * 60) * 60 * 1000) return hit.data;
+  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&safeSearch=moderate&q=' +
+    encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
+  if (opts.live) u += '&eventType=live';
+  if (opts.long) u += '&videoDuration=long';
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('YouTube search failed');
+  const j = await r.json();
+  const data = (j.items || []).filter((x) => x.id && x.id.videoId).map((x) => ({
+    id: x.id.videoId,
+    title: decode(x.snippet.title),
+    channel: decode(x.snippet.channelTitle),
+    about: decode(x.snippet.description || ''),
+    live: x.snippet.liveBroadcastContent === 'live',
+    thumb: (x.snippet.thumbnails.high || x.snippet.thumbnails.medium || x.snippet.thumbnails.default || {}).url || '',
+  }));
+  ytCache.set(cacheKey, { t: Date.now(), data });
+  if (ytCache.size > 300) ytCache.delete(ytCache.keys().next().value);
+  return data;
+}
+
+const YT_SHELVES = {
+  podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
+  live: { name: 'Live now', q: 'live podcast talk show', live: true },
+  comedy: { name: 'Comedy', q: 'comedy podcast full episode', long: true },
+  islamic: { name: 'Islamic', q: 'islamic lecture podcast', long: true },
+  interviews: { name: 'Interviews', q: 'interview full episode', long: true },
+  sports: { name: 'Sports', q: 'sports podcast full episode', long: true },
+  news: { name: 'News & politics', q: 'news podcast full episode', long: true },
+  gaming: { name: 'Gaming', q: 'gaming podcast full episode', long: true },
+  music: { name: 'Music', q: 'music podcast full episode', long: true },
+  tech: { name: 'Tech', q: 'tech podcast full episode', long: true },
+  truecrime: { name: 'True crime', q: 'true crime podcast full episode', long: true },
+};
+
+// ---- http plumbing ----
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+function json(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function serveStatic(req, res, url) {
+  let p = decodeURIComponent(url.pathname);
+  if (p === '/' || !path.extname(p)) p = '/index.html';
+  const file = path.normalize(path.join(PUBLIC_DIR, p));
+  if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('not found'); }
+    const type = TYPES[path.extname(file)] || 'application/octet-stream';
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+      res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length });
+      return res.end(data.subarray(start, end + 1));
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+    res.end(data);
+  });
+}
+
+async function readJson(req) {
+  // JSON only: browsers can't send this content type cross-site without permission (CSRF guard)
+  if (!/^application\/json/i.test(req.headers['content-type'] || '')) throw Object.assign(new Error('Expected JSON'), { status: 415 });
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; if (raw.length > 64 * 1024) throw Object.assign(new Error('Too big'), { status: 413 }); }
+  try { return JSON.parse(raw || '{}'); } catch (_) { throw Object.assign(new Error('Bad JSON'), { status: 400 }); }
+}
+
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// Where every Donate button goes. DONATE_URL overrides the built-in Ko-fi page.
+const DEFAULT_DONATE_URL = 'https://ko-fi.com/genxzvisionmedia_huddle';
+const donateUrl = () => (/^https:\/\//i.test(process.env.DONATE_URL || '') ? process.env.DONATE_URL : DEFAULT_DONATE_URL);
+
+// Account and profile routes. Returns true if it handled the request.
+async function handleAccountRoutes(req, res, url) {
+  const p = url.pathname, m = req.method;
+  if (p === '/api/me' && m === 'GET') {
+    const u = await accounts.userFromRequest(req);
+    json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl() });
+  } else if (p === '/api/me' && m === 'PATCH') {
+    json(res, 200, { user: await accounts.updateProfile(req, await readJson(req)) });
+  } else if (p === '/api/auth/signup' && m === 'POST') {
+    json(res, 200, { user: await accounts.signup(req, res, await readJson(req), clientIp(req)) });
+  } else if (p === '/api/auth/login' && m === 'POST') {
+    json(res, 200, { user: await accounts.login(req, res, await readJson(req), clientIp(req)) });
+  } else if (p === '/api/auth/logout' && m === 'POST') {
+    await accounts.logout(req, res); json(res, 200, { ok: true });
+  } else if (p === '/api/favorites' && m === 'GET') {
+    json(res, 200, await accounts.favorites(req));
+  } else if (p === '/api/favorites' && m === 'POST') {
+    await accounts.addFavorite(req, await readJson(req)); json(res, 200, { ok: true });
+  } else if (p === '/api/favorites' && m === 'DELETE') {
+    await accounts.removeFavorite(req, url.searchParams.get('feed')); json(res, 200, { ok: true });
+  } else if (p === '/api/history' && m === 'GET') {
+    json(res, 200, await accounts.history(req));
+  } else if (p === '/api/rooms' && m === 'GET') {
+    json(res, 200, await accounts.rooms(req));
+  } else if (p === '/api/friends' && m === 'GET') {
+    json(res, 200, await accounts.friends(req, roomOf));
+  } else if (p === '/api/friends' && m === 'POST') {
+    json(res, 200, await accounts.addFriend(req, await readJson(req)));
+  } else if (p === '/api/friends' && m === 'DELETE') {
+    await accounts.removeFriend(req, url.searchParams.get('id')); json(res, 200, { ok: true });
+  } else if (p === '/api/me/password' && m === 'POST') {
+    await accounts.changePassword(req, await readJson(req), clientIp(req)); json(res, 200, { ok: true });
+  } else if (p === '/api/me/delete' && m === 'POST') {
+    const u = await accounts.userFromRequest(req);
+    await accounts.deleteAccount(req, res, await readJson(req), clientIp(req));
+    if (u) kickUser(u.id);
+    json(res, 200, { ok: true });
+  } else if (p.startsWith('/api/admin/')) {
+    await accounts.requireAdmin(req);
+    if (p === '/api/admin/overview' && m === 'GET') {
+      const live = liveRooms();
+      const people = live.reduce((n, r) => n + r.people.length, 0);
+      json(res, 200, Object.assign(await accounts.admin.stats(), { liveRooms: live.length, online: people }));
+    } else if (p === '/api/admin/rooms' && m === 'GET') {
+      json(res, 200, liveRooms());
+    } else if (p === '/api/admin/rooms/close' && m === 'POST') {
+      closeRoom(clean((await readJson(req)).code, 16).toUpperCase()); json(res, 200, { ok: true });
+    } else if (p === '/api/admin/users' && m === 'GET') {
+      const list = await accounts.admin.users(url.searchParams.get('q') || '');
+      json(res, 200, list.map((u) => Object.assign(u, { room: roomOf(u.id) })));
+    } else if (p === '/api/admin/users/ban' && m === 'POST') {
+      const body = await readJson(req);
+      const me = await accounts.userFromRequest(req);
+      if (me && me.id === body.id) throw Object.assign(new Error('You can’t ban yourself.'), { status: 400 });
+      await accounts.admin.setBanned(body.id, !!body.banned);
+      if (body.banned) kickUser(String(body.id));
+      json(res, 200, { ok: true });
+    } else if (p === '/api/admin/reports' && m === 'GET') {
+      json(res, 200, await accounts.admin.reports());
+    } else if (p === '/api/admin/reports/resolve' && m === 'POST') {
+      await accounts.admin.resolveReport((await readJson(req)).id); json(res, 200, { ok: true });
+    } else {
+      json(res, 404, { error: 'Not found' });
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/api/events' && req.method === 'GET') return handleEvents(req, res, url, await accounts.userFromRequest(req));
+    if (url.pathname === '/api/send' && req.method === 'POST') {
+      const [status, out] = handleSend(await readJson(req));
+      return json(res, status, out);
+    }
+    if (await handleAccountRoutes(req, res, url)) return;
+    if (url.pathname === '/api/podcasts') return json(res, 200, await searchPodcasts(clean(url.searchParams.get('q'), 100)));
+    if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
+    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top'));
+    if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
+    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100)));
+    if (url.pathname === '/api/ytshelves') return json(res, 200, process.env.YOUTUBE_API_KEY ? Object.entries(YT_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []);
+    if (url.pathname === '/api/ytbrowse') {
+      const s = YT_SHELVES[url.searchParams.get('shelf')];
+      if (!s) return json(res, 404, { error: 'unknown shelf' });
+      return json(res, 200, { name: s.name, videos: await searchYouTube(s.q, { live: !!s.live, long: !!s.long }) });
+    }
+    if (url.pathname === '/healthz') return json(res, 200, { ok: true, rooms: rooms.size });
+    if (req.method === 'GET') return serveStatic(req, res, url);
+    res.writeHead(405); res.end();
+  } catch (e) {
+    if (!e.status) console.error(e);
+    if (!res.headersSent) json(res, e.status || 502, { error: e.message || 'Something went wrong' });
+  }
+});
+
+open().then((db) => {
+  accounts = createAccounts(db);
+  server.listen(PORT, () => console.log('Huddle running on http://localhost:' + PORT + ' (database: ' + db.kind + ')'));
+}).catch((e) => {
+  console.error('Could not open the database:', e.message);
+  process.exit(1);
+});
