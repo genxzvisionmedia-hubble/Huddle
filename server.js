@@ -493,6 +493,7 @@ function stripHtml(s) {
 const ytCache = new Map();
 // YouTube's free quota is about 100 searches a day for the whole app, so results are kept for 7 days,
 // saved in the database (the free server sleeps and forgets its memory), and served even when stale if YouTube says no.
+const YT_MAX_PAGES = 3;
 const YT_FRESH_MS = 7 * 24 * 3600 * 1000, YT_LIVE_MS = 30 * 60 * 1000; // rows: 7 days; live streams change fast
 async function cacheGet(key) {
   const hit = ytCache.get(key);
@@ -801,8 +802,13 @@ const server = http.createServer(async (req, res) => {
       const within = clean(url.searchParams.get('q'), 80); // search inside this category
       const region = regionOf(req), hl = langOf(req) || COUNTRY_LANG[region] || 'en';
       const base = (!s.lang && YT_LOCAL[hl] && YT_LOCAL[hl][url.searchParams.get('shelf')]) || s.q; // Spanish rows keep their own search
-      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, short: !!s.short, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, url.searchParams.get('page'));
-      return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
+      // "See all" stops after YT_MAX_PAGES pages (50 videos each) to save the daily YouTube searches.
+      // The page id sent back is "<page number>~<YouTube's token>".
+      const m = /^([1-9])~([A-Za-z0-9_-]{1,64})$/.exec(url.searchParams.get('page') || '');
+      const pageNo = m ? Number(m[1]) : 1;
+      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, short: !!s.short, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, m ? m[2] : '');
+      const next = page.next && pageNo < YT_MAX_PAGES ? (pageNo + 1) + '~' + page.next : null;
+      return json(res, 200, { name: s.name, videos: page.videos, next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());
     if (url.pathname === '/privacy') { url.pathname = '/privacy.html'; return serveStatic(req, res, url); }
