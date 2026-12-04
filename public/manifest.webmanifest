@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Huddle",
   "short_name": "Huddle",
-  "description": "Listen to podcasts, YouTube and classic movies with up to 3 friends, perfectly in sync, while you talk by voice and video.",
+  "description": "Watch and listen together: podcasts, YouTube, movies, anime and live sports with up to 3 friends, perfectly in sync, while you talk by voice and video.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

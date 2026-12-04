@@ -1,6 +1,6 @@
 # Huddle
 
-Listen to podcasts and YouTube with friends at the exact same moment, and talk to each other while you listen.
+Watch and listen together: podcasts, YouTube, movies, anime and live sports with friends at the exact same moment, while you talk to each other.
 
 Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhone and add it to your home screen, and it runs full screen like a native app.
 

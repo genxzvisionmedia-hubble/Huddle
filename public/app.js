@@ -272,10 +272,23 @@ $('lobbyLogout').addEventListener('click', async () => {
   setUser(null);
 });
 
-getJSON('/api/browse?genre=top').then((d) => {
-  const shows = (d.shows || []).filter((s) => safeImg(s.art)).slice(0, 24);
-  $('lobbyArt').replaceChildren(...shows.map((s) => img(s.art)));
-}).catch(() => {});
+// Welcome-screen background: a mix of everything Huddle plays (podcasts, movies, YouTube, sports).
+(async () => {
+  const pick = (url, map) => getJSON(url).then(map).catch(() => []);
+  const [pods, movies, videos, games] = await Promise.all([
+    pick('/api/browse?genre=top', (d) => d.shows.map((x) => x.art)),
+    pick('/api/movies?shelf=popular', (d) => d.movies.map((x) => x.poster)),
+    pick('/api/ytbrowse?shelf=anime', (d) => d.videos.map((x) => x.thumb)),
+    pick('/api/sports?shelf=today', (d) => d.games.flatMap((g) => [g.home.logo, g.away.logo])),
+  ]);
+  const lists = [pods, movies, videos, [...new Set(games)]].map((l) => l.filter(safeImg));
+  const kinds = ['', 'poster', 'video', 'logo'];
+  const tiles = [];
+  for (let i = 0; tiles.length < 24 && lists.some((l) => l.length > i); i++) {
+    lists.forEach((l, k) => { if (l[i] && tiles.length < 24) tiles.push(el('div', { class: 'mo ' + kinds[k] }, img(l[i]))); });
+  }
+  if (tiles.length) $('lobbyArt').replaceChildren(...tiles);
+})();
 
 // "Add to home screen" help
 let installEvent = null;

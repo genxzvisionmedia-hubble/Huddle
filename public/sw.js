@@ -1,6 +1,6 @@
 // Huddle service worker: makes the app installable and keeps the app shell
 // available offline. Live data (/api/…) always goes to the network.
-const CACHE = 'huddle-v7';
+const CACHE = 'huddle-v8';
 const SHELL = ['/', '/app.css', '/characters.js', '/vendor/qrcode.js', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
