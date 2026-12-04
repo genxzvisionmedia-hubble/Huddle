@@ -589,6 +589,12 @@ async function handleAccountRoutes(req, res, url) {
     json(res, 200, { user: await accounts.updateProfile(req, await readJson(req)) });
   } else if (p === '/api/auth/signup' && m === 'POST') {
     json(res, 200, { user: await accounts.signup(req, res, await readJson(req), clientIp(req)) });
+  } else if (p === '/api/auth/forgot' && m === 'POST') {
+    // The link's address comes from config, never from the request, so it can't be pointed elsewhere.
+    await accounts.requestReset(await readJson(req), clientIp(req), process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '');
+    json(res, 200, { ok: true });
+  } else if (p === '/api/auth/reset' && m === 'POST') {
+    await accounts.resetPassword(await readJson(req), clientIp(req)); json(res, 200, { ok: true });
   } else if (p === '/api/auth/login' && m === 'POST') {
     json(res, 200, { user: await accounts.login(req, res, await readJson(req), clientIp(req)) });
   } else if (p === '/api/auth/logout' && m === 'POST') {

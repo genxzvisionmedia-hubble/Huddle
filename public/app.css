@@ -487,3 +487,4 @@ input::placeholder { color: var(--dim); }
   .np-side-chat .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
   .np-side-chat .log { flex: 1; max-height: none; min-height: 0; }
 }
+.link-btn.forgot { align-self: flex-end; min-height: 32px; font-size: 14px; margin-top: -4px; }

@@ -141,7 +141,47 @@ function renderAuthFields(box, mode, prefix) {
     return el('label', { class: 'field' }, el('span', { text: FIELDS[f].label }), input);
   }));
   if (mode !== 'login') box.append(el('div', { class: 'field' }, el('span', { text: 'Pick your character' }), charPicker(prefix, store.get('lr.avatar') || 'huddy')));
+  if (mode === 'login') box.append(el('button', { type: 'button', class: 'link-btn forgot', text: 'Forgot password?', onclick: openForgot }));
 }
+
+// ---- Forgot password: email a link, then choose a new password from it ----
+function openForgot() {
+  $('forgotSub').textContent = 'Type the email you signed up with and we’ll send you a link to choose a new one.';
+  $('forgotField').hidden = false; $('forgotSend').hidden = false; $('forgotError').hidden = true;
+  $('forgotSheet').hidden = false;
+  $('forgotEmail').focus();
+}
+document.querySelectorAll('[data-close-forgot]').forEach((b) => b.addEventListener('click', () => { $('forgotSheet').hidden = true; }));
+$('forgotForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('forgotEmail').value.trim();
+  if (!email) return;
+  try {
+    await postJSON('/api/auth/forgot', { email });
+    $('forgotSub').textContent = 'If ' + email + ' has a Huddle account, a link is on its way. It works for 30 minutes. Check your spam folder too.';
+    $('forgotField').hidden = true; $('forgotSend').hidden = true;
+  } catch (ex) { $('forgotError').textContent = ex.message; $('forgotError').hidden = false; }
+});
+
+const resetToken = new URLSearchParams(location.search).get('reset');
+if (resetToken) {
+  history.replaceState(null, '', '/'); // keep the one-time link out of history
+  $('resetSheet').hidden = false;
+}
+$('resetCancel').addEventListener('click', () => { $('resetSheet').hidden = true; });
+$('resetForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const a = $('resetPass').value, b = $('resetPass2').value, err = $('resetError');
+  err.hidden = true;
+  if (a !== b) { err.textContent = 'Those passwords don’t match.'; err.hidden = false; return; }
+  try {
+    await postJSON('/api/auth/reset', { token: resetToken, password: a });
+    $('resetSheet').hidden = true;
+    toast('Password changed. Log in with your new one.');
+    const login = document.querySelector('#authSeg [data-mode="login"]');
+    if (login) login.click();
+  } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+});
 
 // A row of characters to choose from; the picked key is kept on the grid element.
 function charPicker(id, current) {

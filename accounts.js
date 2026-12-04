@@ -2,6 +2,7 @@
 
 'use strict';
 const crypto = require('crypto');
+const mailer = require('./mailer');
 
 const SESSION_DAYS = 60;
 const COOKIE = 'lr_session';
@@ -279,6 +280,43 @@ function createAccounts(db) {
       const next = validPassword(body.next);
       await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(next), u.id]);
     },
+
+    // ---- forgot password ----
+    // Always answers the same way, so nobody can use it to find out which emails have accounts.
+    async requestReset(body, ip, baseUrl) {
+      checkRate(ip);
+      noteFailure(ip); // counts toward the per-IP limit, so this can't be used to spam inboxes
+      if (!mailer.enabled() || !baseUrl) throw new HttpError(503, 'Password reset by email isn’t set up yet. Ask the owner of Huddle for help.');
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email) throw new HttpError(400, 'Type the email you signed up with.');
+      const u = await db.get('SELECT id, email, name FROM users WHERE lower(email) = ? AND banned = 0', [email]);
+      if (!u) return;
+      const recent = await db.get('SELECT 1 AS x FROM password_resets WHERE user_id = ? AND created_at > ?', [u.id, Date.now() - 2 * 60 * 1000]);
+      if (recent) return; // one email every 2 minutes per account
+      const token = crypto.randomBytes(32).toString('hex');
+      await db.run('DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?', [u.id, Date.now()]);
+      await db.run('INSERT INTO password_resets (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
+        [sha256(token), u.id, Date.now() + 30 * 60 * 1000, Date.now()]);
+      const link = baseUrl.replace(/\/+$/, '') + '/?reset=' + token;
+      mailer.send({
+        to: u.email,
+        subject: 'Reset your Huddle password',
+        text: 'Hi ' + u.name + ',\n\nSomeone (hopefully you) asked to reset your Huddle password. ' +
+          'Open this link within 30 minutes to choose a new one:\n\n' + link +
+          '\n\nIf you didn’t ask for this, you can ignore this email. Your password stays the same.\n\nHuddle',
+      }).catch((e) => console.error('reset email:', e.message));
+    },
+    async resetPassword(body, ip) {
+      checkRate(ip);
+      const token = String(body.token || '');
+      const row = /^[0-9a-f]{64}$/.test(token) &&
+        await db.get('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?', [sha256(token), Date.now()]);
+      if (!row) { noteFailure(ip); throw new HttpError(400, 'This reset link has expired or was already used. Ask for a new one.'); }
+      const next = validPassword(body.password);
+      await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(next), row.user_id]);
+      await db.run('DELETE FROM password_resets WHERE user_id = ?', [row.user_id]);
+      await db.run('DELETE FROM sessions WHERE user_id = ?', [row.user_id]); // sign out everywhere
+    },
     async deleteAccount(req, res, body, ip) {
       const u = await requireUser(req);
       checkRate(ip);
@@ -290,6 +328,7 @@ function createAccounts(db) {
         ['DELETE FROM user_rooms WHERE user_id = ?', [u.id]],
         ['DELETE FROM friends WHERE user_id = ? OR friend_id = ?', [u.id, u.id]],
         ['DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?', [u.id, u.id]],
+        ['DELETE FROM password_resets WHERE user_id = ?', [u.id]],
         ['DELETE FROM users WHERE id = ?', [u.id]],
       ]) await db.run(sql, args);
       res.setHeader('Set-Cookie', COOKIE + '=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');

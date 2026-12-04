@@ -15,6 +15,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Captions** — on YouTube videos, each person picks their own subtitles or a YouTube auto-translation (Spanish, Arabic, French…) without changing anyone else's.
 - **Friend alerts & blocking** — when two people add each other, each gets a pop-up (and, if allowed, a phone notification while Huddle is open) when the other comes online, with a Join button. Blocking someone ends the friendship, hides them from each other and keeps them out of the same room.
 - **Split screen** — on wide screens (an opened foldable like a Galaxy Z Fold, or a tablet) the player sits on one half and the faces and chat on the other, with a Swap sides button.
+- **Forgot password** — a log-in link emails a one-time reset link (valid 30 minutes) once an email account is set up; see `SMTP_USER` below.
 - **Share** — a QR code and the phone's share menu for the app link or a room invite.
 - **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
 - **Always in sync** — play, pause, skip and seek apply to everyone. Late joiners land at the right spot.
@@ -90,6 +91,9 @@ All optional, set as environment variables.
 | `YOUTUBE_API_KEY` | Turns on YouTube search, rows and categories. Create one in the [Google Cloud console](https://console.cloud.google.com) with *YouTube Data API v3* enabled. Results are cached (6 hours; 30 minutes for live) to stay inside Google's free daily quota. |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Turns on the **Live** tab. Free: sign in at [dev.twitch.tv/console](https://dev.twitch.tv/console), *Register Your Application* (category: Website Integration, OAuth redirect `http://localhost`), then copy the Client ID and create a Client Secret. |
 | `ANDROID_PACKAGE`, `ANDROID_SHA256` | Optional. Override the built-in package ID or add extra fingerprints (comma separated) for the Google Play app. See *Android app* above. |
+| `SMTP_USER`, `SMTP_PASS` | Turns on "Forgot password?" emails. For Gmail: the address and a 16-letter app password (Google Account → Security → 2-Step Verification → App passwords). Use a separate Gmail for Huddle, since people see the sender address. |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | Optional. Default to `smtp.gmail.com`, `465` and `Huddle <SMTP_USER>`. |
+| `PUBLIC_URL` | Optional. The site address used in reset links. Render fills in `RENDER_EXTERNAL_URL` automatically, so you rarely need it. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for voice/video on strict networks (some offices and mobile carriers). |
 | `PORT` | Port to listen on. Defaults to `3000`; Render sets it for you. |
 
