@@ -108,7 +108,18 @@ async function today() {
   });
 }
 
+// Leagues people in each country care about most come first.
+const LOCAL = {
+  US: ['nfl', 'nba', 'ncaaf', 'mlb', 'nhl', 'mls'], CA: ['nhl', 'nba', 'nfl', 'mlb', 'mls'], MX: ['ligamx', 'nfl', 'laliga'],
+  GB: ['epl', 'ucl'], IE: ['epl', 'ucl'], ES: ['laliga', 'ucl'], IT: ['seriea', 'ucl'], DE: ['bundesliga', 'ucl'], AT: ['bundesliga', 'ucl'],
+  FR: ['ligue1', 'ucl'], BE: ['ligue1', 'ucl'], PT: ['ucl', 'laliga'], BR: ['ucl', 'laliga'], AR: ['laliga', 'ucl'], CO: ['laliga', 'ucl'],
+};
+function orderFor(cc) {
+  const first = LOCAL[cc] || ['ucl', 'epl', 'laliga'];
+  return [...new Set([...first, ...Object.keys(LEAGUES)])];
+}
+
 module.exports = {
-  shelves: () => [{ key: 'today', name: 'Live & today' }].concat(Object.entries(LEAGUES).map(([key, l]) => ({ key, name: l.name }))),
+  shelves: (cc) => [{ key: 'today', name: 'Live & today' }].concat(orderFor(cc).map((key) => ({ key, name: LEAGUES[key].name }))),
   shelf: (key) => (key === 'today' ? today() : league(key)),
 };

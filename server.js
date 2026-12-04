@@ -323,9 +323,13 @@ function fmt(s) {
 }
 
 // ---- search ----
-async function searchPodcasts(q, genreId) {
+// Where the viewer is, so charts and YouTube rows can be local (sent by the app as X-Region / X-Lang).
+const regionOf = (req) => { const v = String(req.headers['x-region'] || '').toUpperCase(); return /^[A-Z]{2}$/.test(v) ? v : 'US'; };
+const langOf = (req) => { const v = String(req.headers['x-lang'] || '').toLowerCase(); return /^[a-z]{2}$/.test(v) ? v : ''; };
+
+async function searchPodcasts(q, genreId, cc) {
   const r = await fetch('https://itunes.apple.com/search?media=podcast&entity=podcast&limit=' + (genreId ? 50 : 20) + '&term=' + encodeURIComponent(q) +
-    (genreId ? '&genreId=' + encodeURIComponent(genreId) : ''));
+    (genreId ? '&genreId=' + encodeURIComponent(genreId) : '') + '&country=' + encodeURIComponent(cc || 'US'));
   if (!r.ok) throw new Error('podcast search failed');
   const j = await r.json();
   return (j.results || []).filter((x) => x.feedUrl).map((x) => ({
@@ -365,34 +369,36 @@ function bigArt(url) {
 }
 
 const BROWSE_PAGE = 40;
-async function browseGenre(key, page, q) {
+async function browseGenre(key, page, q, cc) {
   const g = GENRES[key];
   if (!g) throw new Error('unknown genre');
   if (q) { // search inside this category
-    const shows = await searchPodcasts(g.id ? q : q + ' ' + (g.q || ''), g.id || null);
+    const shows = await searchPodcasts(g.id ? q : q + ' ' + (g.q || ''), g.id || null, cc);
     return { key, name: g.name, shows: shows.map((x) => Object.assign(x, { art: bigArt(x.art) })), next: null };
   }
-  const all = await browseGenreAll(key, g);
+  let all = await browseGenreAll(key, g, cc || 'US');
+  if (!all.length && cc && cc !== 'US') all = await browseGenreAll(key, g, 'US'); // no chart for that country
   const p = Math.max(0, Math.min(20, parseInt(page, 10) || 0));
   const shows = all.slice(p * BROWSE_PAGE, (p + 1) * BROWSE_PAGE);
   return { key, name: g.name, shows, next: all.length > (p + 1) * BROWSE_PAGE ? String(p + 1) : null };
 }
 
 // Apple's top chart for a genre (up to 200 shows), cached for 6 hours.
-async function browseGenreAll(key, g) {
-  const hit = browseCache.get(key);
+async function browseGenreAll(key, g, cc) {
+  const cacheKey = key + ':' + cc;
+  const hit = browseCache.get(cacheKey);
   if (hit && Date.now() - hit.t < 6 * 3600 * 1000) return hit.data;
 
   let shows = [];
   try {
-    const r = await fetch('https://itunes.apple.com/us/rss/toppodcasts/limit=200/' + (g.id ? 'genre=' + g.id + '/' : '') + 'json');
+    const r = await fetch('https://itunes.apple.com/' + cc.toLowerCase() + '/rss/toppodcasts/limit=200/' + (g.id ? 'genre=' + g.id + '/' : '') + 'json');
     if (r.ok) {
       const j = await r.json();
       const entries = (j.feed && j.feed.entry) || [];
       const ids = entries.map((e) => e.id && e.id.attributes && e.id.attributes['im:id']).filter(Boolean);
       const byId = new Map();
       for (let i = 0; i < ids.length; i += 100) {
-        const look = await fetch('https://itunes.apple.com/lookup?entity=podcast&id=' + ids.slice(i, i + 100).join(','));
+        const look = await fetch('https://itunes.apple.com/lookup?entity=podcast&country=' + cc + '&id=' + ids.slice(i, i + 100).join(','));
         const lj = look.ok ? await look.json() : { results: [] };
         for (const x of lj.results || []) byId.set(String(x.collectionId), x);
       }
@@ -405,11 +411,11 @@ async function browseGenreAll(key, g) {
 
   if (shows.length < 6) {
     // fallback: plain search on the genre name
-    const more = await searchPodcasts(g.q || (g.id ? g.name : 'podcast'));
+    const more = await searchPodcasts(g.q || (g.id ? g.name : 'podcast'), null, cc);
     const seen = new Set(shows.map((s) => s.id));
     for (const s of more) if (!seen.has(s.id)) { shows.push(Object.assign({}, s, { art: bigArt(s.art) })); seen.add(s.id); }
   }
-  if (shows.length) browseCache.set(key, { t: Date.now(), data: shows });
+  if (shows.length) browseCache.set(cacheKey, { t: Date.now(), data: shows });
   return shows;
 }
 
@@ -488,7 +494,8 @@ async function searchYouTubePage(q, opts, pageToken) {
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
-  if (opts.lang) u += '&relevanceLanguage=' + encodeURIComponent(opts.lang);
+  if (opts.region) u += '&regionCode=' + encodeURIComponent(opts.region);
+  if (opts.lang || opts.hl) u += '&relevanceLanguage=' + encodeURIComponent(opts.lang || opts.hl);
   if (token) u += '&pageToken=' + encodeURIComponent(token);
   const r = await fetch(u);
   if (!r.ok) throw new Error('YouTube search failed');
@@ -686,15 +693,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, status, out);
     }
     if (await handleAccountRoutes(req, res, url)) return;
-    if (url.pathname === '/api/podcasts') return json(res, 200, await searchPodcasts(clean(url.searchParams.get('q'), 100)));
+    if (url.pathname === '/api/podcasts') return json(res, 200, await searchPodcasts(clean(url.searchParams.get('q'), 100), null, regionOf(req)));
     if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
-    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
+    if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), regionOf(req)));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
-    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100)));
+    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) }));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
     if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
     if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
-    if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves());
+    if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves(regionOf(req)));
     if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today'));
     if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
     if (url.pathname === '/api/live') return json(res, 200, await catalog.liveShelf(url.searchParams.get('shelf') || 'top'));
@@ -703,7 +710,7 @@ const server = http.createServer(async (req, res) => {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
       const within = clean(url.searchParams.get('q'), 80); // search inside this category
-      const page = await searchYouTubePage(within ? within + ' ' + s.q : s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null }, url.searchParams.get('page'));
+      const page = await searchYouTubePage(within ? within + ' ' + s.q : s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region: regionOf(req), hl: langOf(req) }, url.searchParams.get('page'));
       return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());

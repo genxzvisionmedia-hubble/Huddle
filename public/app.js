@@ -63,8 +63,23 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } },
 };
 
+// Where content should come from: the country picked in the You tab, or the phone's own region.
+const REGION_KEY = 'huddle.region';
+function detectRegion() {
+  for (const l of navigator.languages || [navigator.language || '']) {
+    const m = /^[a-z]{2,3}-([A-Z]{2})\b/i.exec(l);
+    if (m) return m[1].toUpperCase();
+  }
+  return 'US';
+}
+function contentRegion() {
+  try { const v = localStorage.getItem(REGION_KEY); if (/^[A-Z]{2}$/.test(v || '')) return v; } catch (_) { /* ignore */ }
+  return detectRegion();
+}
+const contentLang = () => String(navigator.language || 'en').slice(0, 2).toLowerCase();
+
 async function getJSON(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, url.startsWith('/') ? { headers: { 'X-Region': contentRegion(), 'X-Lang': contentLang() } } : undefined);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong');
   return j;
@@ -282,6 +297,27 @@ document.querySelectorAll('.lang-select').forEach((sel) => {
     document.querySelectorAll('.lang-select').forEach((x) => { x.value = sel.value; });
   });
 });
+
+// "Content from" picker: which country's charts, YouTube and sports come first.
+const REGIONS = ['US', 'MX', 'CO', 'AR', 'PE', 'CL', 'VE', 'EC', 'DO', 'PR', 'GT', 'ES', 'BR', 'PT', 'CA', 'GB', 'IE', 'FR', 'BE', 'DE', 'AT',
+  'IT', 'NL', 'SE', 'PL', 'TR', 'SA', 'AE', 'EG', 'MA', 'NG', 'ZA', 'IN', 'PK', 'ID', 'MY', 'PH', 'JP', 'KR', 'AU', 'NZ'];
+(() => {
+  const sel = document.querySelector('.region-select');
+  if (!sel) return;
+  let names = null;
+  try { names = new Intl.DisplayNames([window.HuddleI18n.lang, 'en'], { type: 'region' }); } catch (_) { /* old browsers */ }
+  const label = (cc) => (names ? names.of(cc) : cc);
+  const auto = detectRegion();
+  const list = REGIONS.includes(auto) ? REGIONS : [auto, ...REGIONS];
+  sel.append(el('option', { value: '', text: window.HuddleI18n.t('Automatic (' + label(auto) + ')') }),
+    ...list.map((cc) => ({ cc, name: label(cc) })).sort((a, b) => a.name.localeCompare(b.name)).map((r) => el('option', { value: r.cc, text: r.name })));
+  try { sel.value = localStorage.getItem(REGION_KEY) || ''; } catch (_) { sel.value = ''; }
+  sel.addEventListener('change', () => {
+    try { sel.value ? localStorage.setItem(REGION_KEY, sel.value) : localStorage.removeItem(REGION_KEY); } catch (_) { /* ignore */ }
+    toast('Showing content from ' + label(contentRegion()));
+    if (entered) loadHome();
+  });
+})();
 
 // Welcome-screen background: a mix of everything Huddle plays (podcasts, movies, YouTube, sports).
 (async () => {
