@@ -17,6 +17,17 @@ const LEAGUES = {
   ncaaf: { name: 'College Football', path: 'football/college-football', weekly: true },
   mlb: { name: 'MLB', path: 'baseball/mlb' },
   nhl: { name: 'NHL', path: 'hockey/nhl' },
+  // Shown only in the countries that follow them (see LOCAL).
+  jpn1: { name: 'J1 League', path: 'soccer/jpn.1', only: true },
+  kor1: { name: 'K League', path: 'soccer/kor.1', only: true },
+  bra1: { name: 'Brasileirão', path: 'soccer/bra.1', only: true },
+  arg1: { name: 'Liga Profesional Argentina', path: 'soccer/arg.1', only: true },
+  col1: { name: 'Liga Colombiana', path: 'soccer/col.1', only: true },
+  por1: { name: 'Primeira Liga', path: 'soccer/por.1', only: true },
+  ned1: { name: 'Eredivisie', path: 'soccer/ned.1', only: true },
+  tur1: { name: 'Süper Lig', path: 'soccer/tur.1', only: true },
+  sau1: { name: 'Saudi Pro League', path: 'soccer/sau.1', only: true },
+  aus1: { name: 'A-League', path: 'soccer/aus.1', only: true },
 };
 
 const cache = new Map(); // key -> { t, data }
@@ -98,9 +109,9 @@ async function league(key) {
 }
 
 // "Live & today": games in progress, or starting/finishing within about 12 hours, across every league.
-async function today() {
-  return cached('today', 60 * 1000, async () => {
-    const all = await Promise.all(Object.keys(LEAGUES).map((k) => league(k).catch(() => ({ games: [] }))));
+async function today(cc) {
+  return cached('today:' + (cc || ''), 60 * 1000, async () => {
+    const all = await Promise.all(orderFor(cc).map((k) => league(k).catch(() => ({ games: [] }))));
     const now = Date.now();
     const games = all.flatMap((x) => x.games)
       .filter((g) => g.state === 'in' || Math.abs(Date.parse(g.date) - now) < 12 * 3600 * 1000);
@@ -112,14 +123,16 @@ async function today() {
 const LOCAL = {
   US: ['nfl', 'nba', 'ncaaf', 'mlb', 'nhl', 'mls'], CA: ['nhl', 'nba', 'nfl', 'mlb', 'mls'], MX: ['ligamx', 'nfl', 'laliga'],
   GB: ['epl', 'ucl'], IE: ['epl', 'ucl'], ES: ['laliga', 'ucl'], IT: ['seriea', 'ucl'], DE: ['bundesliga', 'ucl'], AT: ['bundesliga', 'ucl'],
-  FR: ['ligue1', 'ucl'], BE: ['ligue1', 'ucl'], PT: ['ucl', 'laliga'], BR: ['ucl', 'laliga'], AR: ['laliga', 'ucl'], CO: ['laliga', 'ucl'],
+  FR: ['ligue1', 'ucl'], BE: ['ligue1', 'ucl'], PT: ['por1', 'ucl'], BR: ['bra1', 'ucl'], AR: ['arg1', 'laliga', 'ucl'],
+  CO: ['col1', 'laliga', 'ucl'], NL: ['ned1', 'ucl'], TR: ['tur1', 'ucl'], SA: ['sau1', 'ucl', 'epl'], AE: ['sau1', 'epl', 'ucl'],
+  JP: ['jpn1', 'mlb', 'nba', 'epl'], KR: ['kor1', 'mlb', 'epl'], AU: ['aus1', 'epl', 'nba'],
 };
 function orderFor(cc) {
   const first = LOCAL[cc] || ['ucl', 'epl', 'laliga'];
-  return [...new Set([...first, ...Object.keys(LEAGUES)])];
+  return [...new Set([...first, ...Object.keys(LEAGUES).filter((k) => !LEAGUES[k].only)])];
 }
 
 module.exports = {
   shelves: (cc) => [{ key: 'today', name: 'Live & today' }].concat(orderFor(cc).map((key) => ({ key, name: LEAGUES[key].name }))),
-  shelf: (key) => (key === 'today' ? today() : league(key)),
+  shelf: (key, cc) => (key === 'today' ? today(cc) : league(key)),
 };

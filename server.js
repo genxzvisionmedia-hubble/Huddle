@@ -541,6 +541,46 @@ const YT_SHELVES = {
   truecrime: { name: 'True crime', q: 'true crime podcast full episode', long: true },
 };
 
+// The main language of each country, used when someone picks a country by hand.
+const COUNTRY_LANG = {
+  JP: 'ja', KR: 'ko', DE: 'de', AT: 'de', CH: 'de', FR: 'fr', BE: 'fr', IT: 'it', NL: 'nl', SE: 'sv', PL: 'pl', TR: 'tr',
+  ES: 'es', MX: 'es', CO: 'es', AR: 'es', PE: 'es', CL: 'es', VE: 'es', EC: 'es', DO: 'es', PR: 'es', GT: 'es',
+  BR: 'pt', PT: 'pt', SA: 'ar', AE: 'ar', EG: 'ar', MA: 'ar', ID: 'id', MY: 'ms', PK: 'ur', IN: 'hi',
+};
+// YouTube rows searched in the viewer's language, so a row shows that country's videos (not English ones).
+// Rows missing here fall back to the English search, still ranked for the viewer's country.
+const YT_LOCAL = {
+  es: { podcasts: 'podcast episodio completo', live: 'en vivo podcast', anime: 'anime capitulo completo', animemovies: 'pelicula anime completa',
+    comedy: 'comedia stand up', islamic: 'charla islámica', interviews: 'entrevista completa', sports: 'deportes resumen', news: 'noticias en vivo',
+    gaming: 'gameplay en español', music: 'música en vivo', tech: 'tecnología review', truecrime: 'casos reales crimen' },
+  pt: { podcasts: 'podcast episódio completo', live: 'ao vivo podcast', anime: 'anime episódio completo', animemovies: 'filme anime completo',
+    comedy: 'stand up comédia', islamic: 'palestra islâmica', interviews: 'entrevista completa', sports: 'esportes melhores momentos', news: 'notícias ao vivo',
+    gaming: 'gameplay português', music: 'música ao vivo', tech: 'tecnologia review', truecrime: 'casos reais crime' },
+  fr: { podcasts: 'podcast épisode complet', live: 'en direct podcast', anime: 'anime épisode complet vf', animemovies: 'film anime complet',
+    comedy: 'humour stand up', islamic: 'conférence islam', interviews: 'interview complète', sports: 'résumé match', news: 'actualités en direct',
+    gaming: 'gameplay fr', music: 'musique live', tech: 'tech test', truecrime: 'faits divers affaire' },
+  de: { podcasts: 'podcast ganze folge', live: 'live podcast talk', anime: 'anime folge 1 german', animemovies: 'anime film deutsch',
+    comedy: 'comedy deutsch', islamic: 'islam vortrag deutsch', interviews: 'interview deutsch', sports: 'highlights fußball', news: 'nachrichten live',
+    gaming: 'lets play deutsch', music: 'musik live', tech: 'technik test deutsch', truecrime: 'true crime deutsch' },
+  it: { podcasts: 'podcast puntata completa', live: 'diretta podcast', anime: 'anime episodio completo ita', animemovies: 'film anime ita',
+    comedy: 'comicità stand up', interviews: 'intervista completa', sports: 'highlights calcio serie a', news: 'notizie in diretta',
+    gaming: 'gameplay ita', music: 'musica live', tech: 'tecnologia recensione', truecrime: 'cronaca nera caso' },
+  ja: { podcasts: 'ポッドキャスト', live: 'ライブ配信 雑談', anime: 'アニメ 第1話 公式', animemovies: 'アニメ映画 本編', comedy: 'お笑い 漫才 コント',
+    islamic: 'イスラム 講演', interviews: 'インタビュー 対談', sports: 'スポーツ ハイライト', news: 'ニュース ライブ', gaming: 'ゲーム実況',
+    music: '音楽 ライブ', tech: 'ガジェット レビュー', truecrime: '事件 解説' },
+  ko: { podcasts: '팟캐스트', live: '라이브 방송', anime: '애니메이션 1화', animemovies: '애니메이션 영화', comedy: '코미디', interviews: '인터뷰',
+    sports: '스포츠 하이라이트', news: '뉴스 라이브', gaming: '게임 실황', music: '라이브 음악', tech: '테크 리뷰', truecrime: '사건 실화' },
+  ar: { podcasts: 'بودكاست حلقة كاملة', live: 'بث مباشر', anime: 'انمي الحلقة 1 مدبلج', animemovies: 'فيلم انمي مدبلج', comedy: 'كوميديا',
+    islamic: 'محاضرة اسلامية', interviews: 'مقابلة كاملة', sports: 'ملخص مباراة', news: 'أخبار مباشر', gaming: 'تختيم لعبة', music: 'موسيقى',
+    tech: 'مراجعة تقنية', truecrime: 'قصص جرائم حقيقية' },
+  tr: { podcasts: 'podcast bölüm', live: 'canlı yayın', anime: 'anime 1. bölüm türkçe', animemovies: 'anime film türkçe', comedy: 'komedi stand up',
+    islamic: 'islami sohbet', interviews: 'röportaj', sports: 'maç özeti', news: 'haber canlı', gaming: 'oyun oynanış', music: 'canlı müzik',
+    tech: 'teknoloji inceleme', truecrime: 'gerçek suç hikayeleri' },
+  id: { podcasts: 'podcast full', live: 'live streaming', anime: 'anime episode 1 sub indo', animemovies: 'film anime sub indo', comedy: 'komedi stand up',
+    islamic: 'kajian islam', interviews: 'wawancara', sports: 'highlight pertandingan', news: 'berita terkini', gaming: 'gameplay indonesia',
+    music: 'musik live', tech: 'review teknologi', truecrime: 'kasus kriminal' },
+};
+
 // ---- Android app (Google Play) ----
 // The Play Store version opens this site full screen. Android only allows that when the
 // site lists the app's package name and signing fingerprint(s) here.
@@ -697,12 +737,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
     if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), regionOf(req)));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
-    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) }));
+    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) || COUNTRY_LANG[regionOf(req)] || '' }));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
-    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
+    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), langOf(req) || COUNTRY_LANG[regionOf(req)] || 'en'));
     if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
     if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves(regionOf(req)));
-    if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today'));
+    if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today', regionOf(req)));
     if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
     if (url.pathname === '/api/live') return json(res, 200, await catalog.liveShelf(url.searchParams.get('shelf') || 'top'));
     if (url.pathname === '/api/ytshelves') return json(res, 200, process.env.YOUTUBE_API_KEY ? Object.entries(YT_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []);
@@ -710,7 +750,9 @@ const server = http.createServer(async (req, res) => {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
       const within = clean(url.searchParams.get('q'), 80); // search inside this category
-      const page = await searchYouTubePage(within ? within + ' ' + s.q : s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region: regionOf(req), hl: langOf(req) }, url.searchParams.get('page'));
+      const region = regionOf(req), hl = langOf(req) || COUNTRY_LANG[region] || 'en';
+      const base = (!s.lang && YT_LOCAL[hl] && YT_LOCAL[hl][url.searchParams.get('shelf')]) || s.q; // Spanish rows keep their own search
+      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, url.searchParams.get('page'));
       return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());

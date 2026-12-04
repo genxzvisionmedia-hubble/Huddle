@@ -79,7 +79,12 @@ function contentRegion() {
 const contentLang = () => String(navigator.language || 'en').slice(0, 2).toLowerCase();
 
 async function getJSON(url) {
-  const r = await fetch(url, url.startsWith('/') ? { headers: { 'X-Region': contentRegion(), 'X-Lang': contentLang() } } : undefined);
+  // A country picked by hand brings that country's language too; otherwise follow the phone.
+  let picked = false;
+  try { picked = !!localStorage.getItem(REGION_KEY); } catch (_) { /* ignore */ }
+  const headers = { 'X-Region': contentRegion() };
+  if (!picked) headers['X-Lang'] = contentLang();
+  const r = await fetch(url, url.startsWith('/') ? { headers } : undefined);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong');
   return j;

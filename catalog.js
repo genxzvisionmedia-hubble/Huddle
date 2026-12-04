@@ -48,14 +48,30 @@ const MOVIE_SHELVES = {
 const posterOf = (id) => 'https://archive.org/services/img/' + encodeURIComponent(id);
 
 const MOVIE_PAGE = 40;
-async function movieShelf(key, page, search) {
+// How the Internet Archive labels each language, so a viewer's own films come first.
+const ARCHIVE_LANG = {
+  es: 'spanish OR spa OR español', pt: 'portuguese OR por', fr: 'french OR fre OR fra', de: 'german OR ger OR deu', it: 'italian OR ita',
+  ja: 'japanese OR jpn', ko: 'korean OR kor', ar: 'arabic OR ara', tr: 'turkish OR tur', ru: 'russian OR rus', hi: 'hindi OR hin', id: 'indonesian OR ind',
+};
+
+async function movieShelf(key, page, search, hl) {
+  const local = ARCHIVE_LANG[hl];
+  if (local) {
+    // The viewer's language first; fall back to everything when there are too few films in it.
+    const mine = await movieShelfIn(key, page, search, local).catch(() => null);
+    if (mine && (mine.movies.length >= 8 || (parseInt(page, 10) || 1) > 1)) return mine;
+  }
+  return movieShelfIn(key, page, search, '');
+}
+
+async function movieShelfIn(key, page, search, language) {
   const s = MOVIE_SHELVES[key];
   if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
   const p = Math.max(1, Math.min(50, parseInt(page, 10) || 1));
   const words = String(search || '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().slice(0, 80);
-  return cached('movies:' + key + ':' + p + ':' + words, 12 * 3600 * 1000, async () => {
+  return cached('movies:' + key + ':' + p + ':' + words + ':' + language, 12 * 3600 * 1000, async () => {
     const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q,
-      words && '(title:(' + words + ') OR description:(' + words + '))'].filter(Boolean).join(' AND ');
+      words && '(title:(' + words + ') OR description:(' + words + '))', language && 'language:(' + language + ')'].filter(Boolean).join(' AND ');
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
       '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
     const j = await getJSON(u);

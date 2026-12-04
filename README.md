@@ -15,7 +15,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Captions** — on YouTube videos, each person picks their own subtitles or a YouTube auto-translation (Spanish, Arabic, French…) without changing anyone else's.
 - **Friend alerts & blocking** — when two people add each other, each gets a pop-up (and, if allowed, a phone notification while Huddle is open) when the other comes online, with a Join button. Blocking someone ends the friendship, hides them from each other and keeps them out of the same room.
 - **Languages** — English, Spanish, Portuguese, French and Japanese. Picked from the phone's language, changeable on the welcome screen and the You tab. Translations live in `public/i18n.js` (one row per phrase); names, titles and chat are never translated.
-- **Local content** — podcast charts, YouTube rows and the order of sports leagues follow the viewer's country (from the phone's region, or "Content from" on the You tab).
+- **Local content** — podcast charts, YouTube rows (searched in the local language), films in the local language first, and local sports leagues (J1, Brasileirão, Süper Lig…) follow the viewer's country (from the phone's region, or "Content from" on the You tab).
 - **Search inside a category** — every See all page has its own search box, e.g. "Naruto" inside the Spanish-dub anime row only finds dubbed Naruto.
 - **Split screen** — on wide screens (an opened foldable like a Galaxy Z Fold, or a tablet) the player sits on one half and the faces and chat on the other, with a Swap sides button.
 - **Forgot password** — a log-in link emails a one-time reset link (valid 30 minutes) once an email account is set up; see `SMTP_USER` below.
