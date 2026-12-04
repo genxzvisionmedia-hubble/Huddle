@@ -540,3 +540,4 @@ input::placeholder { color: var(--dim); }
 .np.is-short .progress-wrap, .np.is-short .controls, .np.is-short .vol, .np.is-short .np-art { display: none; }
 .np.is-short .short-hint { position: absolute; z-index: 5; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); margin: 0; color: rgba(255, 255, 255, .75); font-size: 12px; }
 .np.is-short .unlock { position: absolute; z-index: 6; left: 0; right: 0; top: 45%; }
+.np.is-short #npFaces .face.empty-seat ~ .face.empty-seat { display: none; }

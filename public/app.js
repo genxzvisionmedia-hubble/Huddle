@@ -1651,7 +1651,9 @@ async function ensureYouTube(id) {
     ytLoadedId = id;
   } else if (ytLoadedId !== id) { yt.cueVideoById(id); ytLoadedId = id; }
 }
+let ytPlayedOnce = false; // iPhones need one tap on YouTube's own player before it can play
 function onYouTubeState(e) {
+  if (e.data === YT.PlayerState.PLAYING && !ytPlayedOnce) { ytPlayedOnce = true; renderNow(); }
   if (!S.state || !S.state.media || S.state.media.kind !== 'youtube') return;
   if (e.data === YT.PlayerState.ENDED) return send('control', { action: 'next', src: S.state.media.src });
   if (Date.now() - lastApply < 1500) return; // that change was us
@@ -1866,7 +1868,9 @@ function renderNow() {
   $('npCc').hidden = !m || m.kind !== 'youtube';
   const short = !!(m && m.short);
   $('np').classList.toggle('is-short', short);
-  $('swipeLayer').hidden = !short; $('shortHint').hidden = !short;
+  // Until YouTube has played once, leave its player tappable so the first tap can start it.
+  $('swipeLayer').hidden = !short || !ytPlayedOnce; $('shortHint').hidden = !short;
+  $('shortHint').textContent = ytPlayedOnce ? 'Swipe up for the next short' : 'Tap the video to start';
   $('npCc').classList.toggle('cam-on', !!(ccPref() && ccPref().track));
   if (!m) return;
   const playing = S.state.playing;

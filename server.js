@@ -18,6 +18,7 @@ const sports = require('./sports');
 const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
+let store = null; // the database, also used to keep YouTube results across restarts
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -490,17 +491,43 @@ function stripHtml(s) {
 }
 
 const ytCache = new Map();
+// YouTube's free quota is about 100 searches a day for the whole app, so results are kept for 12 hours,
+// saved in the database (the free server sleeps and forgets its memory), and served even when stale if YouTube says no.
+const YT_FRESH_MS = 12 * 3600 * 1000, YT_LIVE_MS = 30 * 60 * 1000;
+async function cacheGet(key) {
+  const hit = ytCache.get(key);
+  if (hit) return hit;
+  if (!store) return null;
+  try {
+    const row = await store.get('SELECT data, t FROM api_cache WHERE key = ?', [key]);
+    if (!row) return null;
+    const entry = { t: Number(row.t), data: JSON.parse(row.data) };
+    ytCache.set(key, entry);
+    return entry;
+  } catch (_) { return null; }
+}
+async function cacheSet(key, data) {
+  const entry = { t: Date.now(), data };
+  ytCache.set(key, entry);
+  if (ytCache.size > 500) ytCache.delete(ytCache.keys().next().value);
+  if (!store) return;
+  try {
+    await store.run('INSERT INTO api_cache (key, data, t) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, t = excluded.t',
+      [key, JSON.stringify(data), entry.t]);
+  } catch (e) { console.error('cache save:', e.message); }
+}
+
 // One page of YouTube results plus the token for the next page (null at the end).
 async function searchYouTubePage(q, opts, pageToken) {
   opts = opts || {};
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new Error('YouTube search is not set up on this server');
   const token = /^[A-Za-z0-9_-]{1,64}$/.test(String(pageToken || '')) ? String(pageToken) : '';
-  const cacheKey = JSON.stringify([q, opts, token]);
-  const hit = ytCache.get(cacheKey);
-  // YouTube's free quota is ~100 searches a day, so cache generously
-  if (hit && Date.now() - hit.t < (opts.live ? 30 : 6 * 60) * 60 * 1000) return hit.data;
-  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
+  const cacheKey = 'yt:' + JSON.stringify([q, { ...opts, title: opts.title ? String(opts.title) : '' }, token]);
+  const hit = await cacheGet(cacheKey);
+  if (hit && Date.now() - hit.t < (opts.live ? YT_LIVE_MS : YT_FRESH_MS)) return hit.data;
+  // only videos that can play inside another site, so nothing shows up that won't play in Huddle
+  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=50&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
@@ -508,8 +535,18 @@ async function searchYouTubePage(q, opts, pageToken) {
   if (opts.region) u += '&regionCode=' + encodeURIComponent(opts.region);
   if (opts.lang || opts.hl) u += '&relevanceLanguage=' + encodeURIComponent(opts.lang || opts.hl);
   if (token) u += '&pageToken=' + encodeURIComponent(token);
-  const r = await fetch(u);
-  if (!r.ok) throw new Error('YouTube search failed');
+  let r;
+  try { r = await fetch(u); } catch (_) { r = null; }
+  if (!r || !r.ok) {
+    let reason = '';
+    try { const e = await r.json(); reason = (e.error && e.error.errors && e.error.errors[0] && e.error.errors[0].reason) || ''; } catch (_) { /* no body */ }
+    console.error('YouTube search failed:', r ? r.status : 'network', reason);
+    if (hit) return hit.data; // older results beat an error
+    if (reason === 'quotaExceeded' || reason === 'dailyLimitExceeded' || reason === 'rateLimitExceeded') {
+      throw Object.assign(new Error('YouTube has reached its daily limit for Huddle. It resets at midnight Pacific time. Podcasts, movies and sports still work.'), { status: 503 });
+    }
+    throw Object.assign(new Error('YouTube search failed'), { status: 502 });
+  }
   const j = await r.json();
   const videos = (j.items || []).filter((x) => x.id && x.id.videoId).map((x) => ({
     id: x.id.videoId,
@@ -521,8 +558,7 @@ async function searchYouTubePage(q, opts, pageToken) {
   }));
   const kept = opts.title ? videos.filter((v) => opts.title.test(v.title)) : videos;
   const data = { videos: kept, next: typeof j.nextPageToken === 'string' && videos.length ? j.nextPageToken : null };
-  ytCache.set(cacheKey, { t: Date.now(), data });
-  if (ytCache.size > 300) ytCache.delete(ytCache.keys().next().value);
+  await cacheSet(cacheKey, data);
   return data;
 }
 const searchYouTube = async (q, opts) => (await searchYouTubePage(q, opts)).videos;
@@ -780,6 +816,7 @@ const server = http.createServer(async (req, res) => {
 
 open().then((db) => {
   accounts = createAccounts(db);
+  store = db;
   server.listen(PORT, () => console.log('Huddle running on http://localhost:' + PORT + ' (database: ' + db.kind + ')'));
 }).catch((e) => {
   console.error('Could not open the database:', e.message);
