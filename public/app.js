@@ -629,9 +629,9 @@ const MODES = {
   },
   youtube: {
     wide: true,
-    chips: () => ytShelves,
+    chips: () => ytShelves.filter((y) => y.key !== 'shorts'),
     fetch: (key, page, q) => getJSON('/api/ytbrowse?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.videos.map(videoTile), next: d.next || null })),
-    rows: () => ytShelves,
+    rows: () => ytShelves.filter((y) => y.key !== 'shorts'),
     empty: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.',
   },
   movies: {
@@ -640,6 +640,20 @@ const MODES = {
     fetch: (key, page, q) => getJSON('/api/movies?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.movies.map(movieTile), next: d.next || null })),
     rows: () => movieShelves,
     empty: 'Movies couldn’t load right now. Try again in a minute.',
+  },
+  // Shorts: a tall grid you scroll like a feed. Tapping one starts a run of shorts for the whole room.
+  shorts: {
+    wide: false,
+    grid: true,
+    chips: () => [],
+    fetch: (key, page, q) => getJSON('/api/ytbrowse?shelf=shorts' + pageParam(page) + qParam(q)).then((d) => {
+      if (!page) shortsList = [];
+      const start = shortsList.length;
+      shortsList.push(...d.videos);
+      return { tiles: d.videos.map((v, i) => shortTile(v, start + i)), next: d.next || null };
+    }),
+    rows: () => [],
+    empty: 'Shorts appear once a YouTube key is added to the server.',
   },
   sports: {
     wide: true,
@@ -669,6 +683,12 @@ function renderHome() {
   $('homeMain').prepend(homeMode === 'youtube' ? $('ytForm') : $('spotlight'));
   if (homeMode !== 'youtube') $('spotlight').after($('ytForm'));
   renderCats();
+  $('catBack').hidden = !!mode.grid;
+  if (mode.grid) {
+    if (!ytShelves.length) { $('browse').replaceChildren(el('p', { class: 'empty', text: mode.empty })); return; }
+    showCategory({ key: 'shorts', name: 'Shorts' });
+    return;
+  }
   const rows = mode.rows();
   $('browse').replaceChildren(...(rows.length
     ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live' || r.key === 'today', load: () => mode.fetch(r.key).then((x) => x.tiles), more: () => openCategory(r) }))
@@ -809,6 +829,19 @@ function openGame(g) {
   $('searchInput').value = g.away.full + ' vs ' + g.home.full + ' highlights';
   showScreen('screenSearch');
   runSearch();
+}
+
+let shortsList = [];
+function shortTile(v, i) {
+  return el('button', { class: 'tile short', 'aria-label': v.title, onclick: () => startShorts(i) },
+    el('div', { class: 'tile-art' }, img(v.thumb)),
+    el('span', { class: 'tile-title', text: v.title }),
+    el('span', { class: 'tile-sub', text: v.channel || '' }));
+}
+function startShorts(i) {
+  unlockAudio();
+  const list = shortsList.slice(i, i + 30).map((v) => Object.assign(videoMedia(v), { short: true }));
+  send('control', { action: 'shorts', list }).then((ok) => { if (ok) openOverlay('np'); });
 }
 
 function videoTile(v) {
@@ -1152,6 +1185,25 @@ function renderQueue() {
     el('button', { class: 'x', 'aria-label': 'Remove ' + m.title + ' from queue', text: '×', onclick: () => send('queue', { action: 'remove', index: i }) }))));
   $('skipBtn').disabled = !S.queue.length;
 }
+// Shorts: swipe up (or scroll down) for the next short, for everyone; tap to pause or play.
+(() => {
+  const layer = $('swipeLayer');
+  let y0 = null, t0 = 0, lastWheel = 0;
+  const nextShort = () => { if (S.state && S.state.media && S.state.media.short) send('control', { action: 'next', src: S.state.media.src }); };
+  layer.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+  layer.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; y0 = null;
+    if (dy < -50) nextShort();
+    else if (Math.abs(dy) < 10 && Date.now() - t0 < 400) togglePlay();
+  });
+  layer.addEventListener('click', (e) => { if (e.detail && !('ontouchstart' in window)) togglePlay(); });
+  layer.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (e.deltaY > 40 && Date.now() - lastWheel > 900) { lastWheel = Date.now(); nextShort(); }
+  }, { passive: false });
+})();
+
 $('skipBtn').addEventListener('click', () => send('control', { action: 'next', src: S.state && S.state.media ? S.state.media.src : '' }));
 
 document.querySelectorAll('#screenRoom .seg-btn').forEach((b) => b.addEventListener('click', () => {
@@ -1812,6 +1864,9 @@ function renderNow() {
   $('playBtn').disabled = !m; $('back15').disabled = !m || live; $('fwd30').disabled = !m || live;
   $('progress').hidden = live;
   $('npCc').hidden = !m || m.kind !== 'youtube';
+  const short = !!(m && m.short);
+  $('np').classList.toggle('is-short', short);
+  $('swipeLayer').hidden = !short; $('shortHint').hidden = !short;
   $('npCc').classList.toggle('cam-on', !!(ccPref() && ccPref().track));
   if (!m) return;
   const playing = S.state.playing;

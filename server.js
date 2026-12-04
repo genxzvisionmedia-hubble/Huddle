@@ -82,6 +82,7 @@ function cleanMedia(m) {
     title: clean(m.title, 200) || 'Untitled',
     show: clean(m.show, 200),
     art: /^https:\/\//i.test(art) ? art : '',
+    ...(kind === 'youtube' && m.short === true ? { short: true } : {}),
   };
 }
 
@@ -237,6 +238,15 @@ function handleSend(body) {
         room.state = { media, playing: true, pos: 0, at: now };
         addLog(room, '@' + peer.name + ' started "' + media.title + '"');
         recordPlays(room, media);
+      } else if (body.action === 'shorts') {
+        // Watch shorts together: the first plays now, the rest line up next (swiping up = next for everyone).
+        const list = (Array.isArray(body.list) ? body.list : []).slice(0, 30).map(cleanMedia).filter((x) => x && x.short);
+        if (!list.length) return [400, { error: 'bad media' }];
+        room.state = { media: list[0], playing: true, pos: 0, at: now };
+        room.queue = [...list.slice(1), ...room.queue.filter((x) => !x.short)].slice(0, 50);
+        addLog(room, '@' + peer.name + ' started Shorts');
+        recordPlays(room, list[0]);
+        broadcast(room, { type: 'queue', queue: room.queue });
       } else if (!st.media) {
         return [200, { ok: true }];
       } else if (body.action === 'play') {
@@ -494,6 +504,7 @@ async function searchYouTubePage(q, opts, pageToken) {
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
+  if (opts.short) u += '&videoDuration=short';
   if (opts.region) u += '&regionCode=' + encodeURIComponent(opts.region);
   if (opts.lang || opts.hl) u += '&relevanceLanguage=' + encodeURIComponent(opts.lang || opts.hl);
   if (token) u += '&pageToken=' + encodeURIComponent(token);
@@ -519,6 +530,7 @@ const searchYouTube = async (q, opts) => (await searchYouTubePage(q, opts)).vide
 const YT_SHELVES = {
   podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
   live: { name: 'Live now', q: 'live podcast talk show', live: true },
+  shorts: { name: 'Shorts', q: '#shorts', short: true, strict: true },
   anime: { name: 'Anime episodes', q: 'anime full episode english sub', long: true, strict: true },
   animemovies: { name: 'Anime movies', q: 'anime movie full english', long: true, strict: true },
   // Spanish rows: YouTube can't filter by audio or subtitle language, so the title has to say it.
@@ -752,7 +764,7 @@ const server = http.createServer(async (req, res) => {
       const within = clean(url.searchParams.get('q'), 80); // search inside this category
       const region = regionOf(req), hl = langOf(req) || COUNTRY_LANG[region] || 'en';
       const base = (!s.lang && YT_LOCAL[hl] && YT_LOCAL[hl][url.searchParams.get('shelf')]) || s.q; // Spanish rows keep their own search
-      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, url.searchParams.get('page'));
+      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, short: !!s.short, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, url.searchParams.get('page'));
       return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());

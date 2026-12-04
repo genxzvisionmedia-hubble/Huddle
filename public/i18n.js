@@ -153,6 +153,10 @@
     ['Romance', 'Romance', 'Romance', 'Romance'],
     ['Cartoons', 'Caricaturas', 'Desenhos', 'Dessins animés'],
     ['Silent Films', 'Cine mudo', 'Cinema mudo', 'Films muets'],
+    ['Shorts', 'Shorts', 'Shorts', 'Shorts'],
+    ['Swipe up for the next short', 'Desliza hacia arriba para el siguiente', 'Deslize para cima para o próximo', 'Glissez vers le haut pour le suivant'],
+    ['Shorts appear once a YouTube key is added to the server.', 'Los Shorts aparecen cuando se agrega una clave de YouTube al servidor.', 'Os Shorts aparecem quando uma chave do YouTube é adicionada ao servidor.', 'Les Shorts apparaissent une fois une clé YouTube ajoutée au serveur.'],
+    ['@{} started Shorts', '@{} empezó los Shorts', '@{} começou os Shorts', '@{} a lancé les Shorts'],
     ['Live & today', 'En vivo y hoy', 'Ao vivo e hoje', 'En direct et aujourd’hui'],
     ['College Football', 'Fútbol americano universitario', 'Futebol americano universitário', 'Football universitaire'],
     ['Champions League', 'Champions League', 'Liga dos Campeões', 'Ligue des champions'],
@@ -754,7 +758,11 @@
     "YouTube search failed": "YouTube検索に失敗しました",
     "Something went wrong": "問題が発生しました",
     "That didn’t work": "うまくいきませんでした",
-    "Still loading, try again in a second": "読み込み中です。少ししてからお試しください"
+    "Still loading, try again in a second": "読み込み中です。少ししてからお試しください",
+    "Shorts": "ショート",
+    "Swipe up for the next short": "上にスワイプで次のショート",
+    "Shorts appear once a YouTube key is added to the server.": "サーバーにYouTubeキーが追加されるとショートが表示されます。",
+    "@{} started Shorts": "@{}さんがショートを始めました"
     },
   };
 

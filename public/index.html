@@ -79,6 +79,7 @@
     <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
+      <button role="tab" class="seg-btn" data-mode="shorts" aria-selected="false">Shorts</button>
       <button role="tab" class="seg-btn" data-mode="movies" aria-selected="false">Movies</button>
       <button role="tab" class="seg-btn" data-mode="sports" aria-selected="false">Sports</button>
       <button role="tab" class="seg-btn" data-mode="live" aria-selected="false" hidden>Live</button>
@@ -305,7 +306,8 @@
         </div>
         <div class="np-media">
           <div class="np-art" id="art"></div>
-          <div id="ytWrap" class="yt-wrap" hidden><div id="ytPlayer"></div></div>
+          <div id="ytWrap" class="yt-wrap" hidden><div id="ytPlayer"></div><div class="swipe-layer" id="swipeLayer" hidden></div></div>
+        <p class="short-hint" id="shortHint" hidden>Swipe up for the next short</p>
           <div id="twWrap" class="yt-wrap" hidden><div id="twPlayer"></div></div>
           <video id="mediaEl" class="np-video" playsinline preload="auto" hidden></video>
         </div>
