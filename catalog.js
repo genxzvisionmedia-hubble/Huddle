@@ -84,7 +84,9 @@ async function movieShelfIn(key, page, search, language) {
   const words = String(search || '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().slice(0, 80);
   return cached('movies:' + key + ':' + p + ':' + words + ':' + language, 12 * 3600 * 1000, async () => {
     const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q,
-      words && '(title:(' + words + ') OR description:(' + words + '))', language && 'language:(' + language + ')', ADULT_QUERY].filter(Boolean).join(' AND ');
+      words && '(title:(' + words + ') OR description:(' + words + '))', language && 'language:(' + language + ')', ADULT_QUERY,
+      // Films up to 1959: Hollywood's rules of the time banned nudity, and explicit films mostly came later
+      'year:[1900 TO 1959]'].filter(Boolean).join(' AND ');
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
       '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&fl[]=subject&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
     const j = await getJSON(u);

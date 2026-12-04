@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS friends (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (user_id, friend_id)
 );
+CREATE TABLE IF NOT EXISTS hidden_movies (
+  id TEXT PRIMARY KEY,
+  created_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS api_cache (
   key TEXT PRIMARY KEY,
   data TEXT NOT NULL,

@@ -19,6 +19,7 @@ const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
 let store = null; // the database, also used to keep YouTube results across restarts
+const hiddenMovies = new Set(); // films the owner has hidden from Huddle
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -754,6 +755,12 @@ async function handleAccountRoutes(req, res, url) {
     } else if (p === '/api/admin/users' && m === 'GET') {
       const list = await accounts.admin.users(url.searchParams.get('q') || '');
       json(res, 200, list.map((u) => Object.assign(u, { room: roomOf(u.id) })));
+    } else if (p === '/api/admin/movies/hide' && m === 'POST') {
+      const id = String((await readJson(req)).id || '');
+      if (!/^[A-Za-z0-9._-]{1,120}$/.test(id)) throw Object.assign(new Error('Bad movie'), { status: 400 });
+      await store.run('INSERT INTO hidden_movies (id, created_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING', [id, Date.now()]);
+      hiddenMovies.add(id);
+      json(res, 200, { ok: true });
     } else if (p === '/api/admin/users/ban' && m === 'POST') {
       const body = await readJson(req);
       const me = await accounts.userFromRequest(req);
@@ -789,8 +796,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
     if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) || COUNTRY_LANG[regionOf(req)] || '' }));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
-    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), langOf(req) || COUNTRY_LANG[regionOf(req)] || 'en'));
-    if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
+    if (url.pathname === '/api/movies') {
+      const shelf = await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), langOf(req) || COUNTRY_LANG[regionOf(req)] || 'en');
+      return json(res, 200, { ...shelf, movies: shelf.movies.filter((x) => !hiddenMovies.has(x.id)) });
+    }
+    if (url.pathname === '/api/movie') {
+      if (hiddenMovies.has(String(url.searchParams.get('id')))) return json(res, 404, { error: 'This film isn’t available on Huddle.' });
+      return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
+    }
     if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves(regionOf(req)));
     if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today', regionOf(req)));
     if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
@@ -824,6 +837,7 @@ const server = http.createServer(async (req, res) => {
 open().then((db) => {
   accounts = createAccounts(db);
   store = db;
+  db.all('SELECT id FROM hidden_movies').then((rows) => rows.forEach((r) => hiddenMovies.add(r.id))).catch((e) => console.error('hidden movies:', e.message));
   server.listen(PORT, () => console.log('Huddle running on http://localhost:' + PORT + ' (database: ' + db.kind + ')'));
 }).catch((e) => {
   console.error('Could not open the database:', e.message);

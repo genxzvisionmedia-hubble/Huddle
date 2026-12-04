@@ -1163,14 +1163,22 @@ function openMediaPage({ eyebrow, title, sub, about, art, media, playLabel, queu
 }
 
 function openMovie(m) {
-  openMediaPage({
-    eyebrow: 'Free classic film', title: m.title, sub: m.year || '', about: m.about, art: m.poster,
-    media: getJSON('/api/movie?id=' + encodeURIComponent(m.id)).then((d) => {
-      $('modalAuthor').textContent = [d.year, d.runtime].filter(Boolean).join(' · ');
-      if (d.about) setAbout(d.about);
-      return { kind: 'video', src: d.src, title: d.title, show: d.year ? 'Classic film · ' + d.year : 'Classic film', art: d.poster };
-    }),
+  const media = getJSON('/api/movie?id=' + encodeURIComponent(m.id)).then((d) => {
+    $('modalAuthor').textContent = [d.year, d.runtime].filter(Boolean).join(' · ');
+    if (d.about) setAbout(d.about);
+    return { kind: 'video', src: d.src, title: d.title, show: d.year ? 'Classic film · ' + d.year : 'Classic film', art: d.poster };
   });
+  openMediaPage({ eyebrow: 'Free classic film', title: m.title, sub: m.year || '', about: m.about, art: m.poster, media });
+  // Owner only: remove a film from Huddle for everyone
+  if (S.user && S.user.admin) {
+    media.catch(() => {}).finally(() => setTimeout(() => $('modalEpisodes').append(el('button', {
+      class: 'btn danger wide', type: 'button', text: 'Hide this film from Huddle',
+      onclick: async () => {
+        if (!confirm('Hide “' + m.title + '” from Huddle for everyone?')) return;
+        try { await postJSON('/api/admin/movies/hide', { id: m.id }); toast('Hidden from Huddle'); closeOverlay('show'); loadHome(); } catch (e) { toast(e.message); }
+      },
+    })), 0));
+  }
 }
 
 function openLive(x) {
