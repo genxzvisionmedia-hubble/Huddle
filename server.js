@@ -490,9 +490,14 @@ const YT_SHELVES = {
 // site lists the app's package name and signing fingerprint(s) here.
 //   ANDROID_PACKAGE   e.g. com.genxzvisionmedia.huddle
 //   ANDROID_SHA256    one or more SHA-256 fingerprints, comma separated
+// The defaults are the public package name and upload-key fingerprint of the Play Store build;
+// env values add to them (e.g. Google's Play App Signing fingerprint).
+const DEFAULT_ANDROID_PACKAGE = 'com.genxzvisionmedia.huddle';
+const DEFAULT_ANDROID_SHA256 = '6A:74:DD:E3:77:6C:CD:D0:8E:BB:B0:7F:13:5D:AB:88:F6:15:93:20:31:AC:35:C7:CC:C9:2F:F3:EF:04:13:21';
 function assetLinks() {
-  const pkg = String(process.env.ANDROID_PACKAGE || '').trim();
-  const prints = String(process.env.ANDROID_SHA256 || '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+  const pkg = String(process.env.ANDROID_PACKAGE || DEFAULT_ANDROID_PACKAGE).trim();
+  const prints = [...new Set(`${DEFAULT_ANDROID_SHA256},${process.env.ANDROID_SHA256 || ''}`.split(',')
+    .map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x)))];
   if (!pkg || !prints.length) return [];
   return [{
     relation: ['delegate_permission/common.handle_all_urls'],

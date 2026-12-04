@@ -67,7 +67,7 @@ Huddle can be published to Google Play as a Trusted Web Activity: an Android app
 
 1. Deploy the latest version, then go to [pwabuilder.com](https://www.pwabuilder.com), enter your Huddle address and choose **Package for stores → Android → Google Play**.
 2. Use the package ID `com.genxzvisionmedia.huddle`. Download the package and keep the **signing key file and its passwords** somewhere safe; you need them for every future update.
-3. On Render, set `ANDROID_PACKAGE` to the package ID and `ANDROID_SHA256` to the SHA-256 fingerprint from the package's `assetlinks.json`. After uploading to Play, also add the **App signing key** fingerprint from Play Console (*Setup → App signing*), separated by a comma.
+3. The package ID and upload-key fingerprint are built into `server.js` (`DEFAULT_ANDROID_PACKAGE`, `DEFAULT_ANDROID_SHA256`), so `/.well-known/assetlinks.json` works with no setup. After uploading to Play, add the **App signing key** fingerprint from Play Console (*Setup → App signing*) to `ANDROID_SHA256` on Render; it is added alongside the built-in one.
 4. In [Play Console](https://play.google.com/console) (one-time $25 fee), create the app, upload the `.aab`, and use `https://YOUR-HUDDLE-ADDRESS/privacy` as the privacy policy link.
 
 ## Configuration
@@ -82,7 +82,7 @@ All optional, set as environment variables.
 | `DONATE_URL` | Overrides where the Donate buttons go. Defaults to https://ko-fi.com/genxzvisionmedia_huddle. Must start with `https://`. |
 | `YOUTUBE_API_KEY` | Turns on YouTube search, rows and categories. Create one in the [Google Cloud console](https://console.cloud.google.com) with *YouTube Data API v3* enabled. Results are cached (6 hours; 30 minutes for live) to stay inside Google's free daily quota. |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Turns on the **Live** tab. Free: sign in at [dev.twitch.tv/console](https://dev.twitch.tv/console), *Register Your Application* (category: Website Integration, OAuth redirect `http://localhost`), then copy the Client ID and create a Client Secret. |
-| `ANDROID_PACKAGE`, `ANDROID_SHA256` | Verifies the Google Play app so it opens full screen without a browser bar. See *Android app* above. |
+| `ANDROID_PACKAGE`, `ANDROID_SHA256` | Optional. Override the built-in package ID or add extra fingerprints (comma separated) for the Google Play app. See *Android app* above. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for voice/video on strict networks (some offices and mobile carriers). |
 | `PORT` | Port to listen on. Defaults to `3000`; Render sets it for you. |
 
