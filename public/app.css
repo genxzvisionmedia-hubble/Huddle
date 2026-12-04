@@ -499,3 +499,5 @@ input::placeholder { color: var(--dim); }
 .lang-select { height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: inherit; }
 .lobby-lang { align-self: center; gap: 10px; color: var(--muted); font-size: 14px; }
 .you-lang { padding: 6px 16px; }
+.lobby-prefs { display: flex; flex-direction: column; align-items: center; gap: 0; }
+.lobby-prefs .lang-row { min-height: 44px; }

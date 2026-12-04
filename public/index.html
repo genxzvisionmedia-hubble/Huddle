@@ -54,7 +54,10 @@
       </form>
     </div>
     <p class="fine install-hint" id="installHint"></p>
-    <label class="lang-row lobby-lang"><span>Language</span><select class="lang-select" aria-label="Language" data-noi18n></select></label>
+    <div class="lobby-prefs">
+      <label class="lang-row lobby-lang"><span>Language</span><select class="lang-select language-select" aria-label="Language" data-noi18n></select></label>
+      <label class="lang-row lobby-lang"><span>Content from</span><select class="lang-select region-select" aria-label="Content from" data-noi18n></select></label>
+    </div>
   </div>
 </div>
 
@@ -257,7 +260,7 @@
     </a>
     <button class="btn ghost leave" id="logoutBtn" hidden>Log out</button>
     <div class="card you-lang">
-      <label class="lang-row"><span>Language</span><select class="lang-select" aria-label="Language" data-noi18n></select></label>
+      <label class="lang-row"><span>Language</span><select class="lang-select language-select" aria-label="Language" data-noi18n></select></label>
       <label class="lang-row"><span>Content from</span><select class="lang-select region-select" aria-label="Content from" data-noi18n></select></label>
     </div>
     <button class="link-btn" data-legal>Privacy &amp; Terms</button>
