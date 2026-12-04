@@ -468,7 +468,7 @@ async function searchYouTube(q, opts) {
   const hit = ytCache.get(cacheKey);
   // YouTube's free quota is ~100 searches a day, so cache generously
   if (hit && Date.now() - hit.t < (opts.live ? 30 : 6 * 60) * 60 * 1000) return hit.data;
-  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&safeSearch=moderate&q=' +
+  let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
@@ -491,6 +491,8 @@ async function searchYouTube(q, opts) {
 const YT_SHELVES = {
   podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
   live: { name: 'Live now', q: 'live podcast talk show', live: true },
+  anime: { name: 'Anime episodes', q: 'anime full episode english sub', long: true, strict: true },
+  animemovies: { name: 'Anime movies', q: 'anime movie full english', long: true, strict: true },
   comedy: { name: 'Comedy', q: 'comedy podcast full episode', long: true },
   islamic: { name: 'Islamic', q: 'islamic lecture podcast', long: true },
   interviews: { name: 'Interviews', q: 'interview full episode', long: true },
@@ -664,7 +666,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/ytbrowse') {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
-      return json(res, 200, { name: s.name, videos: await searchYouTube(s.q, { live: !!s.live, long: !!s.long }) });
+      return json(res, 200, { name: s.name, videos: await searchYouTube(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict }) });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());
     if (url.pathname === '/privacy') { url.pathname = '/privacy.html'; return serveStatic(req, res, url); }
