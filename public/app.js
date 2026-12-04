@@ -1549,16 +1549,23 @@ function applyCc(p) {
 }
 
 let lastTracks = [];
+let ccNote = '';
 async function openCaptions() {
   if (!yt || !ytReady) return;
   $('ccList').replaceChildren(el('p', { class: 'muted', text: 'Looking for captions…' }));
   $('ccSheet').hidden = false;
   try { yt.loadModule('captions'); } catch (_) { /* ignore */ }
+  // YouTube can take a few seconds to list a video's caption tracks, and often only once it's playing.
   let tracks = [];
-  for (let i = 0; i < 12 && !tracks.length; i++) {
+  for (let i = 0; i < 32 && !tracks.length; i++) {
     await new Promise((r) => setTimeout(r, 250));
     try { tracks = yt.getOption('captions', 'tracklist') || []; } catch (_) { tracks = []; }
   }
+  let playing = false;
+  try { playing = yt.getPlayerState() === YT.PlayerState.PLAYING; } catch (_) { /* ignore */ }
+  ccNote = tracks.length ? '' : playing
+    ? 'YouTube doesn’t list captions for this video. Many anime uploads have the subtitles built into the picture, so they show up on their own.'
+    : 'Captions usually show up once the video is playing. Press play, then tap CC again.';
   if (!ccPref() || !ccPref().track) { try { yt.unloadModule('captions'); } catch (_) { /* ignore */ } }
   lastTracks = tracks;
   renderCcList(tracks);
@@ -1571,7 +1578,7 @@ function renderCcList(tracks) {
   });
   const list = [el('div', { class: 'reasons' }, opt('Off', null))];
   if (!tracks.length) {
-    list.push(el('p', { class: 'muted', text: 'This video has no captions on YouTube.' }));
+    list.push(el('p', { class: 'muted', text: ccNote || 'This video has no captions on YouTube.' }));
   } else {
     list[0].append(...tracks.map((t) => opt(t.displayName || t.languageName || t.languageCode, { languageCode: t.languageCode })));
     const base = tracks[0].languageCode;

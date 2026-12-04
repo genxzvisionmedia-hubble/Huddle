@@ -483,6 +483,7 @@ async function searchYouTubePage(q, opts, pageToken) {
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
   if (opts.live) u += '&eventType=live';
   if (opts.long) u += '&videoDuration=long';
+  if (opts.lang) u += '&relevanceLanguage=' + encodeURIComponent(opts.lang);
   if (token) u += '&pageToken=' + encodeURIComponent(token);
   const r = await fetch(u);
   if (!r.ok) throw new Error('YouTube search failed');
@@ -495,7 +496,8 @@ async function searchYouTubePage(q, opts, pageToken) {
     live: x.snippet.liveBroadcastContent === 'live',
     thumb: (x.snippet.thumbnails.high || x.snippet.thumbnails.medium || x.snippet.thumbnails.default || {}).url || '',
   }));
-  const data = { videos, next: typeof j.nextPageToken === 'string' && videos.length ? j.nextPageToken : null };
+  const kept = opts.title ? videos.filter((v) => opts.title.test(v.title)) : videos;
+  const data = { videos: kept, next: typeof j.nextPageToken === 'string' && videos.length ? j.nextPageToken : null };
   ytCache.set(cacheKey, { t: Date.now(), data });
   if (ytCache.size > 300) ytCache.delete(ytCache.keys().next().value);
   return data;
@@ -507,6 +509,15 @@ const YT_SHELVES = {
   live: { name: 'Live now', q: 'live podcast talk show', live: true },
   anime: { name: 'Anime episodes', q: 'anime full episode english sub', long: true, strict: true },
   animemovies: { name: 'Anime movies', q: 'anime movie full english', long: true, strict: true },
+  // Spanish rows: YouTube can't filter by audio or subtitle language, so the title has to say it.
+  animedub: {
+    name: 'Anime: doblaje en español', q: 'anime capitulo completo audio latino doblaje español',
+    long: true, strict: true, lang: 'es', title: /\b(latino|castellano|doblaje|doblado|audio español|español latino)\b/i,
+  },
+  animesub: {
+    name: 'Anime: subtitulado en español', q: 'anime capitulo completo sub español subtitulado',
+    long: true, strict: true, lang: 'es', title: /\b(sub español|sub espanol|subtitulado|subtítulos|subtitulos|sub esp)\b/i,
+  },
   comedy: { name: 'Comedy', q: 'comedy podcast full episode', long: true },
   islamic: { name: 'Islamic', q: 'islamic lecture podcast', long: true },
   interviews: { name: 'Interviews', q: 'interview full episode', long: true },
@@ -686,7 +697,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/ytbrowse') {
       const s = YT_SHELVES[url.searchParams.get('shelf')];
       if (!s) return json(res, 404, { error: 'unknown shelf' });
-      const page = await searchYouTubePage(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict }, url.searchParams.get('page'));
+      const page = await searchYouTubePage(s.q, { live: !!s.live, long: !!s.long, strict: !!s.strict, lang: s.lang || '', title: s.title || null }, url.searchParams.get('page'));
       return json(res, 200, { name: s.name, videos: page.videos, next: page.next });
     }
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());

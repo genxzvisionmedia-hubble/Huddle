@@ -8,7 +8,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 
 - **Browse like a streaming app** — a featured carousel with show descriptions, plus rows of cover art by category that you flip through page by page.
 - **Categories** — Comedy, True Crime, News, Islamic, Sports, Technology and more. Tap one to see every top show in it.
-- **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Anime episodes, Anime movies, Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
+- **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Anime episodes, Anime movies, Anime in Spanish (dubbed, and subtitled), Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
 - **Movies** — free classic films (comedy, horror, sci-fi, noir, westerns, cartoons, silent films…) from the Internet Archive's public-domain collection, watched together in sync. No setup needed.
 - **Sports** — live scores and today's games for the NFL, NBA, Premier League, Champions League, La Liga, Serie A, Bundesliga, Ligue 1, Liga MX, MLS, college football, MLB and NHL, from ESPN's free public scoreboard. Tap a game to find its highlights on YouTube and watch them together.
 - **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below; the tab stays hidden until they're set.
