@@ -423,11 +423,15 @@ document.querySelectorAll('[data-legal]').forEach((b) => b.addEventListener('cli
    ========================================================================= */
 let genres = [];
 let ytShelves = [];
+let movieShelves = [];
+let liveShelves = [];
 let homeMode = 'podcasts';
 
 async function loadHome() {
   try { genres = await getJSON('/api/genres'); } catch (_) { genres = []; }
   try { ytShelves = await getJSON('/api/ytshelves'); } catch (_) { ytShelves = []; }
+  try { movieShelves = await getJSON('/api/movieshelves'); } catch (_) { movieShelves = []; }
+  try { liveShelves = await getJSON('/api/liveshelves'); } catch (_) { liveShelves = []; }
   loadSpotlight();
   renderHome();
 }
@@ -438,39 +442,59 @@ document.querySelectorAll('#modeSeg .seg-btn').forEach((b) => b.addEventListener
   renderHome();
 }));
 
-// Builds the category chips and shelves for the current mode (podcasts or YouTube).
+// What each Home tab shows: its category chips, its rows, and a full category grid.
+const MODES = {
+  podcasts: {
+    wide: false,
+    chips: () => genres.filter((g) => g.key !== 'top'),
+    load: (key) => getJSON('/api/browse?genre=' + key).then((d) => d.shows.map(showTile)),
+    rows: () => genres,
+  },
+  youtube: {
+    wide: true,
+    chips: () => ytShelves,
+    load: (key) => getJSON('/api/ytbrowse?shelf=' + key).then((d) => d.videos.map(videoTile)),
+    rows: () => ytShelves,
+    empty: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.',
+  },
+  movies: {
+    wide: true,
+    chips: () => movieShelves.filter((m) => m.key !== 'popular'),
+    load: (key) => getJSON('/api/movies?shelf=' + key).then((d) => d.movies.map(movieTile)),
+    rows: () => movieShelves,
+    empty: 'Movies couldn’t load right now. Try again in a minute.',
+  },
+  live: {
+    wide: true,
+    chips: () => liveShelves.filter((l) => l.key !== 'top'),
+    load: (key) => getJSON('/api/live?shelf=' + key).then((d) => d.streams.map(liveTile)),
+    rows: () => liveShelves,
+    empty: 'Live streamers show up here once Twitch is connected to Huddle (it’s free; see the README). Until then, you can watch YouTube live streams by pasting their link in the YouTube tab.',
+  },
+};
+
 function renderHome() {
-  const yt = homeMode === 'youtube';
+  const mode = MODES[homeMode];
   $('catView').hidden = true; $('homeMain').hidden = false;
-  $('spotlight').hidden = yt || !spotCount;
-  $('homeMain').prepend(yt ? $('ytForm') : $('spotlight'));
-  if (!yt) $('spotlight').after($('ytForm'));
+  $('spotlight').hidden = homeMode !== 'podcasts' || !spotCount;
+  $('ytForm').hidden = !(homeMode === 'podcasts' || homeMode === 'youtube');
+  $('homeMain').prepend(homeMode === 'youtube' ? $('ytForm') : $('spotlight'));
+  if (homeMode !== 'youtube') $('spotlight').after($('ytForm'));
   renderCats();
-  const browse = $('browse');
-  if (yt) {
-    browse.replaceChildren(...(ytShelves.length
-      ? ytShelves.map((y) => makeShelf({
-        title: y.name, wide: true, live: y.key === 'live',
-        load: () => getJSON('/api/ytbrowse?shelf=' + y.key).then((d) => d.videos.map(videoTile)),
-      }))
-      : [el('p', { class: 'empty', text: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.' })]));
-  } else {
-    browse.replaceChildren(...genres.map((g) => makeShelf({
-      title: g.name, load: () => getJSON('/api/browse?genre=' + g.key).then((d) => d.shows.map(showTile)),
-    })));
-  }
+  const rows = mode.rows();
+  $('browse').replaceChildren(...(rows.length
+    ? rows.map((r) => makeShelf({ title: r.name, wide: mode.wide, live: homeMode === 'live' || r.key === 'live', load: () => mode.load(r.key) }))
+    : [el('p', { class: 'empty', text: mode.empty || 'Nothing here yet.' })]));
   window.scrollTo(0, 0);
 }
 
 function renderCats() {
   const cats = $('cats');
-  const chips = [{ key: '', name: 'For you' }].concat(homeMode === 'youtube'
-    ? ytShelves.map((y) => ({ key: 'yt:' + y.key, name: (y.key === 'live' ? '● ' : '') + y.name }))
-    : genres.filter((g) => g.key !== 'top'));
+  const chips = [{ key: '', name: 'For you' }].concat(MODES[homeMode].chips());
   cats.hidden = chips.length < 2;
   cats.scrollLeft = 0;
   cats.replaceChildren(...chips.map((c) => el('button', {
-    class: 'cat' + (c.key === '' ? ' active' : ''), text: c.name, 'data-key': c.key,
+    class: 'cat' + (c.key === '' ? ' active' : ''), text: (c.key === 'live' ? '● ' : '') + c.name, 'data-key': c.key,
     onclick: (e) => pickCategory(c, e.currentTarget),
   })));
 }
@@ -479,16 +503,14 @@ async function pickCategory(c, btn) {
   document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('active', b === btn));
   btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   if (!c.key) { $('catView').hidden = true; $('homeMain').hidden = false; return; }
+  const mode = MODES[homeMode];
   $('homeMain').hidden = true; $('catView').hidden = false;
-  $('catTitle').textContent = c.name.replace(/^● /, '');
+  $('catTitle').textContent = c.name;
   const grid = $('catGrid');
-  const yt = c.key.startsWith('yt:');
-  grid.className = 'grid-tiles' + (yt ? ' wide' : '');
-  grid.replaceChildren(...skeletons(6, yt));
+  grid.className = 'grid-tiles' + (mode.wide ? ' wide' : '');
+  grid.replaceChildren(...skeletons(6, mode.wide));
   try {
-    const tiles = yt
-      ? (await getJSON('/api/ytbrowse?shelf=' + c.key.slice(3))).videos.map(videoTile)
-      : (await getJSON('/api/browse?genre=' + c.key)).shows.map(showTile);
+    const tiles = await mode.load(c.key);
     grid.replaceChildren(...(tiles.length ? tiles : [el('p', { class: 'empty', text: 'Nothing here right now.' })]));
   } catch (e) { grid.replaceChildren(el('p', { class: 'empty', text: e.message })); }
 }
@@ -503,6 +525,22 @@ function showTile(s) {
     el('span', { class: 'tile-title', text: s.title }),
     el('span', { class: 'tile-sub', text: s.author || '' }));
 }
+
+function movieTile(m) {
+  return el('button', { class: 'tile wide', 'aria-label': m.title, onclick: () => openMovie(m) },
+    el('div', { class: 'tile-art' }, img(m.poster)),
+    el('span', { class: 'tile-title', text: m.title }),
+    el('span', { class: 'tile-sub', text: m.year ? 'Classic film · ' + m.year : 'Classic film' }));
+}
+
+function liveTile(x) {
+  return el('button', { class: 'tile wide', 'aria-label': x.name + ' is live: ' + x.title, onclick: () => openLive(x) },
+    el('div', { class: 'tile-art' }, img(x.thumb), el('span', { class: 'live-pill', text: 'LIVE' }),
+      el('span', { class: 'viewers', text: compact(x.viewers) + ' watching' })),
+    el('span', { class: 'tile-title', text: x.name }),
+    el('span', { class: 'tile-sub', text: [x.game, x.title].filter(Boolean).join(' · ') }));
+}
+const compact = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'K' : String(n));
 
 function videoTile(v) {
   return el('button', { class: 'tile wide', 'aria-label': v.title, onclick: () => openVideo(v) },
@@ -760,6 +798,52 @@ function setAbout(text) {
     a.classList.add('clamp');
     a.after(el('button', { class: 'more', text: 'Read more', onclick: (e) => { a.classList.remove('clamp'); e.currentTarget.remove(); } }));
   }
+}
+
+// The full-screen detail page, shared by videos, films and live streams.
+function openMediaPage({ eyebrow, title, sub, about, art, media, playLabel, queue }) {
+  setFavButton(null); // favorites are for podcast shows
+  const a = $('modalArt');
+  a.src = safeImg(art) || ''; a.className = 'show-art wide'; a.style.aspectRatio = '16 / 9'; a.style.width = '100%';
+  $('showBg').style.backgroundImage = cssUrl(art);
+  document.querySelector('#showPage .eyebrow').textContent = eyebrow;
+  $('modalTitle').textContent = title;
+  $('modalAuthor').textContent = sub || '';
+  setAbout(about || '');
+  const btn = $('modalPlayLatest');
+  const ready = (m) => {
+    btn.disabled = false; btn.textContent = playLabel || '▶ Play for everyone';
+    btn.onclick = () => { playNow(m); closeOverlay('show'); };
+    $('modalEpisodes').replaceChildren(queue === false ? el('span') :
+      el('div', { class: 'ep-btns' }, el('button', { class: 'btn wide', text: '+ Add to queue', onclick: () => addToQueue(m) })));
+  };
+  document.querySelector('#showPage .ep-head').hidden = true;
+  $('showPage').querySelector('.page-scroll').scrollTop = 0;
+  if (media && typeof media.then === 'function') {
+    btn.disabled = true; btn.textContent = 'Loading…'; btn.onclick = null;
+    $('modalEpisodes').replaceChildren(el('div', { class: 'loading' }, el('span', { class: 'spinner' }), 'Getting the film ready…'));
+    media.then(ready).catch((e) => { btn.textContent = 'Can’t play this one'; $('modalEpisodes').replaceChildren(el('p', { class: 'empty', text: e.message })); });
+  } else ready(media);
+  openOverlay('show');
+}
+
+function openMovie(m) {
+  openMediaPage({
+    eyebrow: 'Free classic film', title: m.title, sub: m.year || '', about: m.about, art: m.poster,
+    media: getJSON('/api/movie?id=' + encodeURIComponent(m.id)).then((d) => {
+      $('modalAuthor').textContent = [d.year, d.runtime].filter(Boolean).join(' · ');
+      if (d.about) setAbout(d.about);
+      return { kind: 'video', src: d.src, title: d.title, show: d.year ? 'Classic film · ' + d.year : 'Classic film', art: d.poster };
+    }),
+  });
+}
+
+function openLive(x) {
+  openMediaPage({
+    eyebrow: '● Live on Twitch', title: x.name, sub: [x.game, compact(x.viewers) + ' watching'].filter(Boolean).join(' · '),
+    about: x.title, art: x.thumb, playLabel: '● Watch live together', queue: false,
+    media: { kind: 'twitch', src: x.channel, title: x.name + ' (live)', show: x.game || 'Twitch', art: x.thumb },
+  });
 }
 
 function openVideo(v) {
@@ -1141,8 +1225,9 @@ async function loadAdminUsers() {
 /* =========================================================================
    Playback: audio element + YouTube player, kept in sync with the room
    ========================================================================= */
-const audio = new Audio();
-audio.preload = 'auto';
+// One <video> element plays podcasts (audio only, kept hidden) and films (shown).
+const audio = $('mediaEl');
+let tw = null, twReady = false, twApiPromise = null, twChannel = null;
 let yt = null, ytReady = false, ytApiPromise = null, ytLoadedId = null, lastApply = 0;
 
 function loadYouTubeApi() {
@@ -1174,15 +1259,43 @@ function onYouTubeState(e) {
   if (e.data === YT.PlayerState.PLAYING && !S.state.playing) send('control', { action: 'play', pos: yt.getCurrentTime() });
 }
 
+function loadTwitchApi() {
+  if (twApiPromise) return twApiPromise;
+  twApiPromise = new Promise((resolve, reject) => {
+    const s = el('script', { src: 'https://player.twitch.tv/js/embed/v1.js' });
+    s.onload = resolve; s.onerror = () => { twApiPromise = null; reject(new Error('Twitch player failed to load')); };
+    document.head.append(s);
+  });
+  return twApiPromise;
+}
+async function ensureTwitch(channel) {
+  await loadTwitchApi();
+  if (!tw) {
+    tw = new Twitch.Player('twPlayer', { channel, parent: [location.hostname], width: '100%', height: '100%', autoplay: true, muted: false });
+    tw.addEventListener(Twitch.Player.READY, () => { twReady = true; applyVolume(); });
+  } else if (twChannel !== channel) { tw.setChannel(channel); }
+  twChannel = channel;
+}
+
 audio.addEventListener('ended', () => { if (S.state && S.state.media) send('control', { action: 'next', src: S.state.media.src }); });
-audio.addEventListener('error', () => { if (S.state && S.state.media && S.state.media.kind === 'audio' && audio.src) toast('This episode couldn’t be loaded'); });
+audio.addEventListener('error', () => { if (S.state && S.state.media && ['audio', 'video'].includes(S.state.media.kind) && audio.src) toast(S.state.media.kind === 'video' ? 'This film couldn’t be loaded' : 'This episode couldn’t be loaded'); });
 
 const P = {
   kind() { return S.state && S.state.media ? S.state.media.kind : null; },
-  time() { return this.kind() === 'youtube' ? (ytReady && yt.getCurrentTime ? yt.getCurrentTime() : 0) : audio.currentTime; },
-  duration() { return this.kind() === 'youtube' ? (ytReady && yt.getDuration ? yt.getDuration() : NaN) : audio.duration; },
+  time() {
+    const k = this.kind();
+    if (k === 'twitch') return 0;
+    return k === 'youtube' ? (ytReady && yt.getCurrentTime ? yt.getCurrentTime() : 0) : audio.currentTime;
+  },
+  duration() {
+    const k = this.kind();
+    if (k === 'twitch') return NaN;
+    return k === 'youtube' ? (ytReady && yt.getDuration ? yt.getDuration() : NaN) : audio.duration;
+  },
   paused() {
-    if (this.kind() === 'youtube') { if (!ytReady) return true; const s = yt.getPlayerState(); return s !== 1 && s !== 3; }
+    const k = this.kind();
+    if (k === 'twitch') return !twReady || tw.isPaused();
+    if (k === 'youtube') { if (!ytReady) return true; const s = yt.getPlayerState(); return s !== 1 && s !== 3; }
     return audio.paused;
   },
 };
@@ -1201,14 +1314,21 @@ async function applyState(st) {
   if (!media) { audio.pause(); return; }
   if (media.src !== currentSrc) {
     currentSrc = media.src;
-    if (media.kind === 'audio') {
-      if (yt && ytReady) yt.stopVideo();
-      $('ytWrap').hidden = true; $('art').hidden = false; $('np').classList.remove('parked');
-      audio.src = media.src;
-    } else {
-      audio.pause(); audio.removeAttribute('src'); audio.load();
-      $('ytWrap').hidden = false; $('art').hidden = true; $('np').classList.add('parked');
-      await ensureYouTube(media.src);
+    const k = media.kind;
+    // stop whatever was playing before
+    if (k !== 'youtube' && yt && ytReady) yt.stopVideo();
+    if (k !== 'twitch' && tw && twReady) tw.pause();
+    if (k === 'youtube' || k === 'twitch') { audio.pause(); audio.removeAttribute('src'); audio.load(); }
+    // show the right screen: cover art, film, YouTube or Twitch
+    $('art').hidden = k !== 'audio';
+    audio.hidden = k !== 'video';
+    $('ytWrap').hidden = k !== 'youtube';
+    $('twWrap').hidden = k !== 'twitch';
+    $('np').classList.toggle('parked', k !== 'audio');
+    if (k === 'audio' || k === 'video') audio.src = media.src;
+    else if (k === 'youtube') await ensureYouTube(media.src);
+    else {
+      try { await ensureTwitch(media.src); } catch (e) { toast(e.message); }
     }
     updateMediaSession(media);
   }
@@ -1227,6 +1347,14 @@ function sync(force) {
   if (!st || !st.media) return;
   const kind = st.media.kind;
   if (kind === 'youtube' && !ytReady) return;
+  if (kind === 'twitch') {
+    // live: everyone is already at "now", so only play/pause matters
+    if (!twReady) return;
+    if (st.playing && tw.isPaused()) tw.play(); else if (!st.playing && !tw.isPaused()) tw.pause();
+    applyVolume();
+    setSync(st.playing ? '● Live together' : 'Paused for everyone', st.playing ? 'ok' : 'warn');
+    return;
+  }
   const want = expectedPos();
   const drift = Math.abs(P.time() - want);
   lastApply = Date.now();
@@ -1264,13 +1392,15 @@ function updateMediaSession(m) {
 function renderNow() {
   const m = S.state && S.state.media;
   $('mini').hidden = !m;
-  $('playBtn').disabled = !m; $('back15').disabled = !m; $('fwd30').disabled = !m;
+  const live = !!m && m.kind === 'twitch';
+  $('playBtn').disabled = !m; $('back15').disabled = !m || live; $('fwd30').disabled = !m || live;
+  $('progress').hidden = live;
   if (!m) return;
   const playing = S.state.playing;
   const art = $('art');
   art.replaceChildren(safeImg(m.art) ? img(m.art) : el('span', { html: ICON.music }));
   $('npBg').style.backgroundImage = cssUrl(m.art);
-  $('nowKind').textContent = m.kind === 'youtube' ? 'Watching together' : 'Listening together';
+  $('nowKind').textContent = m.kind === 'twitch' ? '● Live together' : m.kind === 'audio' ? 'Listening together' : 'Watching together';
   $('nowTitle').textContent = m.title;
   $('nowShow').textContent = m.show || '';
   $('miniArt').replaceChildren(safeImg(m.art) ? img(m.art) : el('span'));
@@ -1324,8 +1454,8 @@ function tick() {
   if (m) {
     const pos = Math.max(0, P.time() || expectedPos());
     const d = P.duration();
-    $('tNow').textContent = fmt(pos);
-    $('tDur').textContent = Number.isFinite(d) && d > 0 ? '-' + fmt(d - pos) : (m.kind === 'youtube' ? 'Live' : '0:00');
+    $('tNow').textContent = m.kind === 'twitch' ? '' : fmt(pos);
+    $('tDur').textContent = Number.isFinite(d) && d > 0 ? '-' + fmt(d - pos) : (m.kind === 'audio' ? '0:00' : 'Live');
     const frac = Number.isFinite(d) && d > 0 ? Math.min(1, pos / d) : 0;
     if (!document.querySelector('#progress:active')) drawProgress(frac);
     $('progress').setAttribute('aria-valuenow', Math.round(frac * 100));
@@ -1345,6 +1475,7 @@ function applyVolume() {
   const v = S.volume * (ducked && S.duck ? 0.3 : 1);
   audio.volume = Math.max(0, Math.min(1, v));
   if (yt && ytReady && yt.setVolume) yt.setVolume(Math.round(v * 100));
+  if (tw && twReady) tw.setVolume(Math.max(0, Math.min(1, v)));
 }
 
 /* =========================================================================

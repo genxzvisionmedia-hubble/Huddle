@@ -9,6 +9,8 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Browse like a streaming app** — a featured carousel with show descriptions, plus rows of cover art by category that you flip through page by page.
 - **Categories** — Comedy, True Crime, News, Islamic, Sports, Technology and more. Tap one to see every top show in it.
 - **Podcasts / YouTube switch** — the YouTube side has its own rows and categories: Video podcasts, Live now, Comedy, Islamic, Interviews, Sports, News, Gaming, Music, Tech and True crime.
+- **Movies** — free classic films (comedy, horror, sci-fi, noir, westerns, cartoons, silent films…) from the Internet Archive's public-domain collection, watched together in sync. No setup needed.
+- **Live** — popular Twitch streamers by category (Just Chatting, music, sports, gaming…). Needs free Twitch keys, see below.
 - **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
 - **Always in sync** — play, pause, skip and seek apply to everyone. Late joiners land at the right spot.
 - **Voice and video** — a live call for up to 4 people, with open mic or push-to-talk. Turn your camera on and everyone's faces appear in a strip under the show. The show gets quieter when someone speaks.
@@ -24,6 +26,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 
 | File | What it does |
 | --- | --- |
+| `catalog.js` | Movies (Internet Archive) and live streams (Twitch) for the browse screens. |
 | `server.js` | HTTP server: serves the app, room sync, the voice/video call handshake, podcast and YouTube lookups. |
 | `accounts.js` | Sign-up, log-in, sessions, profiles, favorites, history, rooms, friends, reports and the owner tools. |
 | `db.js` | Storage. Built-in SQLite by default, or PostgreSQL when `DATABASE_URL` is set. |
@@ -69,6 +72,7 @@ All optional, set as environment variables.
 | `ADMIN_EMAILS` | Comma-separated emails of owner accounts. They see the Owner dashboard in the You tab. |
 | `DONATE_URL` | Overrides where the Donate buttons go. Defaults to https://ko-fi.com/genxzvisionmedia_huddle. Must start with `https://`. |
 | `YOUTUBE_API_KEY` | Turns on YouTube search, rows and categories. Create one in the [Google Cloud console](https://console.cloud.google.com) with *YouTube Data API v3* enabled. Results are cached (6 hours; 30 minutes for live) to stay inside Google's free daily quota. |
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Turns on the **Live** tab. Free: sign in at [dev.twitch.tv/console](https://dev.twitch.tv/console), *Register Your Application* (category: Website Integration, OAuth redirect `http://localhost`), then copy the Client ID and create a Client Secret. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for voice/video on strict networks (some offices and mobile carriers). |
 | `PORT` | Port to listen on. Defaults to `3000`; Render sets it for you. |
 

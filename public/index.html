@@ -72,6 +72,8 @@
     <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
+      <button role="tab" class="seg-btn" data-mode="movies" aria-selected="false">Movies</button>
+      <button role="tab" class="seg-btn" data-mode="live" aria-selected="false">Live</button>
     </div>
     <nav class="cats" id="cats" aria-label="Categories"></nav>
 
@@ -270,6 +272,8 @@
       <div class="np-media">
         <div class="np-art" id="art"></div>
         <div id="ytWrap" class="yt-wrap" hidden><div id="ytPlayer"></div></div>
+        <div id="twWrap" class="yt-wrap" hidden><div id="twPlayer"></div></div>
+        <video id="mediaEl" class="np-video" playsinline preload="auto" hidden></video>
       </div>
       <div class="faces" id="npFaces" aria-label="People in the room"></div>
       <div class="np-meta">

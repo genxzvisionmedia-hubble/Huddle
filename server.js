@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { open } = require('./db');
+const catalog = require('./catalog');
 const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
@@ -68,11 +69,12 @@ function clean(str, max) {
 
 function cleanMedia(m) {
   if (!m || typeof m !== 'object') return null;
-  const kind = m.kind === 'youtube' ? 'youtube' : 'audio';
+  const kind = ['youtube', 'video', 'twitch'].includes(m.kind) ? m.kind : 'audio';
   const src = clean(m.src, 2000);
   if (!src) return null;
   if (kind === 'youtube' && !/^[A-Za-z0-9_-]{6,20}$/.test(src)) return null;
-  if (kind === 'audio' && !/^https?:\/\//i.test(src)) return null;
+  if (kind === 'twitch' && !/^[A-Za-z0-9_]{2,30}$/.test(src)) return null;
+  if ((kind === 'audio' || kind === 'video') && !/^https?:\/\//i.test(src)) return null;
   const art = clean(m.art, 1000);
   return {
     kind, src,
@@ -608,6 +610,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top'));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
     if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100)));
+    if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
+    if (url.pathname === '/api/movies') return json(res, 200, await catalog.movieShelf(url.searchParams.get('shelf') || 'popular'));
+    if (url.pathname === '/api/movie') return json(res, 200, await catalog.movieDetails(url.searchParams.get('id')));
+    if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
+    if (url.pathname === '/api/live') return json(res, 200, await catalog.liveShelf(url.searchParams.get('shelf') || 'top'));
     if (url.pathname === '/api/ytshelves') return json(res, 200, process.env.YOUTUBE_API_KEY ? Object.entries(YT_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []);
     if (url.pathname === '/api/ytbrowse') {
       const s = YT_SHELVES[url.searchParams.get('shelf')];

@@ -1,0 +1,161 @@
+// Browsable catalogs beyond podcasts:
+//   - Movies: free, public-domain feature films from the Internet Archive (no key needed)
+//   - Live:   popular live streams on Twitch (needs a free TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET)
+
+'use strict';
+
+const cache = new Map(); // key -> { t, data }
+async function cached(key, ms, fn) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < ms) return hit.data;
+  const data = await fn();
+  cache.set(key, { t: Date.now(), data });
+  if (cache.size > 500) cache.delete(cache.keys().next().value);
+  return data;
+}
+
+async function getJSON(url, opts) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(url, Object.assign({ signal: ctrl.signal }, opts));
+    if (!r.ok) throw Object.assign(new Error('Lookup failed (' + r.status + ')'), { status: 502 });
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+const text = (v) => (Array.isArray(v) ? v[0] : v) == null ? '' : String(Array.isArray(v) ? v[0] : v);
+const stripHtml = (s) => text(s).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')
+  .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/\s+/g, ' ').trim();
+
+// ---------------- Movies (Internet Archive) ----------------
+const MOVIE_SHELVES = {
+  popular: { name: 'Most watched', q: '' },
+  comedy: { name: 'Comedy', q: 'subject:(comedy)' },
+  horror: { name: 'Horror', q: 'subject:(horror)' },
+  scifi: { name: 'Sci-Fi', q: 'subject:("science fiction" OR sci-fi)' },
+  noir: { name: 'Film Noir', q: 'subject:(noir)' },
+  mystery: { name: 'Mystery & Crime', q: 'subject:(mystery OR crime)' },
+  western: { name: 'Westerns', q: 'subject:(western)' },
+  action: { name: 'Action & Adventure', q: 'subject:(action OR adventure)' },
+  drama: { name: 'Drama', q: 'subject:(drama)' },
+  romance: { name: 'Romance', q: 'subject:(romance)' },
+  cartoons: { name: 'Cartoons', q: 'subject:(cartoon OR animation)', collection: 'animationandcartoons' },
+  silent: { name: 'Silent Films', q: 'subject:(silent)' },
+};
+
+const posterOf = (id) => 'https://archive.org/services/img/' + encodeURIComponent(id);
+
+async function movieShelf(key) {
+  const s = MOVIE_SHELVES[key];
+  if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
+  return cached('movies:' + key, 12 * 3600 * 1000, async () => {
+    const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q].filter(Boolean).join(' AND ');
+    const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
+      '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=40&output=json';
+    const j = await getJSON(u);
+    const docs = (j.response && j.response.docs) || [];
+    return {
+      key, name: s.name,
+      movies: docs.filter((d) => d.identifier).map((d) => ({
+        id: String(d.identifier),
+        title: text(d.title) || String(d.identifier),
+        year: text(d.year),
+        about: stripHtml(d.description).slice(0, 300),
+        poster: posterOf(d.identifier),
+      })),
+    };
+  });
+}
+
+// Full details plus the actual video file to play.
+async function movieDetails(id) {
+  if (!/^[A-Za-z0-9._-]{1,120}$/.test(String(id || ''))) throw Object.assign(new Error('Bad movie'), { status: 400 });
+  return cached('movie:' + id, 24 * 3600 * 1000, async () => {
+    const j = await getJSON('https://archive.org/metadata/' + encodeURIComponent(id));
+    const md = j.metadata || {};
+    const files = (j.files || []).filter((f) => /\.mp4$/i.test(f.name || ''));
+    // prefer a full-quality h.264 file, then any mp4
+    files.sort((a, b) => rank(b) - rank(a));
+    function rank(f) { return (/h\.264/i.test(f.format) ? 3 : 0) + (/512kb/i.test(f.format) ? -1 : 0) + Math.min(2, Number(f.height || 0) / 400); }
+    const f = files[0];
+    if (!f) throw Object.assign(new Error('This film has no playable video.'), { status: 404 });
+    return {
+      id,
+      title: text(md.title) || id,
+      year: text(md.year || md.date).slice(0, 4),
+      runtime: text(md.runtime),
+      about: stripHtml(md.description).slice(0, 1500),
+      poster: posterOf(id),
+      src: 'https://archive.org/download/' + encodeURIComponent(id) + '/' + f.name.split('/').map(encodeURIComponent).join('/'),
+    };
+  });
+}
+
+// ---------------- Live (Twitch) ----------------
+const LIVE_SHELVES = {
+  top: { name: 'Popular right now', game: null },
+  chatting: { name: 'Just Chatting', game: 'Just Chatting' },
+  podcasts: { name: 'Talk Shows & Podcasts', game: 'Talk Shows & Podcasts' },
+  music: { name: 'Music', game: 'Music' },
+  sports: { name: 'Sports', game: 'Sports' },
+  irl: { name: 'IRL', game: 'IRL' },
+  fortnite: { name: 'Fortnite', game: 'Fortnite' },
+  gta: { name: 'GTA V', game: 'Grand Theft Auto V' },
+  minecraft: { name: 'Minecraft', game: 'Minecraft' },
+  cod: { name: 'Call of Duty', game: 'Call of Duty: Warzone' },
+  valorant: { name: 'Valorant', game: 'VALORANT' },
+  lol: { name: 'League of Legends', game: 'League of Legends' },
+};
+
+const twitchEnabled = () => !!(process.env.TWITCH_CLIENT_ID && process.env.TWITCH_CLIENT_SECRET);
+let twitchToken = null; // { value, expires }
+
+async function twitch(path) {
+  if (!twitchEnabled()) throw Object.assign(new Error('Live streams aren’t set up on this server yet.'), { status: 404 });
+  if (!twitchToken || twitchToken.expires < Date.now() + 60000) {
+    const r = await fetch('https://id.twitch.tv/oauth2/token?client_id=' + encodeURIComponent(process.env.TWITCH_CLIENT_ID) +
+      '&client_secret=' + encodeURIComponent(process.env.TWITCH_CLIENT_SECRET) + '&grant_type=client_credentials', { method: 'POST' });
+    if (!r.ok) throw Object.assign(new Error('Twitch sign-in failed. Check the Twitch keys.'), { status: 502 });
+    const j = await r.json();
+    twitchToken = { value: j.access_token, expires: Date.now() + (j.expires_in || 3600) * 1000 };
+  }
+  return getJSON('https://api.twitch.tv/helix/' + path, {
+    headers: { 'Client-Id': process.env.TWITCH_CLIENT_ID, Authorization: 'Bearer ' + twitchToken.value },
+  });
+}
+
+async function liveShelf(key) {
+  const s = LIVE_SHELVES[key];
+  if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
+  return cached('live:' + key, 3 * 60 * 1000, async () => {
+    let q = 'streams?first=40';
+    if (s.game) {
+      const g = await cached('game:' + s.game, 7 * 24 * 3600 * 1000, () => twitch('games?name=' + encodeURIComponent(s.game)));
+      const id = g.data && g.data[0] && g.data[0].id;
+      if (!id) return { key, name: s.name, streams: [] };
+      q += '&game_id=' + encodeURIComponent(id);
+    }
+    const j = await twitch(q);
+    return {
+      key, name: s.name,
+      streams: (j.data || []).filter((x) => x.user_login).map((x) => ({
+        channel: x.user_login,
+        name: x.user_name || x.user_login,
+        title: x.title || '',
+        game: x.game_name || '',
+        viewers: Number(x.viewer_count) || 0,
+        thumb: String(x.thumbnail_url || '').replace('{width}', '640').replace('{height}', '360'),
+        mature: !!x.is_mature,
+      })).filter((x) => !x.mature),
+    };
+  });
+}
+
+module.exports = {
+  movieShelves: () => Object.entries(MOVIE_SHELVES).map(([key, s]) => ({ key, name: s.name })),
+  movieShelf, movieDetails,
+  liveShelves: () => (twitchEnabled() ? Object.entries(LIVE_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []),
+  liveShelf,
+};
