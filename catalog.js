@@ -64,6 +64,19 @@ async function movieShelf(key, page, search, hl) {
   return movieShelfIn(key, page, search, '');
 }
 
+// The Archive's film collection includes old adult and exploitation titles. Huddle is for ages 13 and up,
+// so they're kept out twice: by the search itself, and by checking each film's title, tags and description.
+// Words that start an adult word (nude, nudist, nudity…) and whole words that are adult on their own.
+const ADULT_STEMS = ['nud', 'naked', 'erot', 'érot', 'sexplo', 'sexy', 'porn', 'xxx', 'striptease', 'stripper', 'burlesq', 'desnud', 'lust',
+  'seduc', 'prostitu', 'brothel', 'orgy', 'orgies', 'topless', 'lingerie', 'softcore', 'grindhouse', 'playboy', 'hooker', 'nackt', 'nsfw'];
+const ADULT_EXACT = ['sex', 'sexo', 'sexe', 'stag', 'peep', 'adult', 'adults', 'nu', 'nue', 'x-rated', 'exploitation', 'pin-up', 'pinup'];
+const ADULT_RX = new RegExp('(^|[^\\p{L}])((' + ADULT_STEMS.join('|') + ')\\p{L}*|(' + ADULT_EXACT.map((w) => w.replace('-', '[- ]?')).join('|') + '))(?=$|[^\\p{L}])', 'iu');
+const ADULT_QUERY = 'NOT subject:(nudity OR nude OR erotic OR erotica OR sexploitation OR exploitation OR adult OR striptease OR burlesque OR stag OR nudist OR sex OR porn) ' +
+  'AND NOT title:(nude OR nudist OR erotic OR sexploitation OR striptease OR burlesque OR stag OR sex OR porn) ' +
+  'AND NOT description:(nudity OR nude OR nudist OR erotic OR sexploitation OR striptease OR pornographic)';
+const text2 = (v) => (Array.isArray(v) ? v.join(' ') : String(v || ''));
+const isAdult = (d) => ADULT_RX.test([text2(d.title), text2(d.subject), text2(d.description)].join(' '));
+
 async function movieShelfIn(key, page, search, language) {
   const s = MOVIE_SHELVES[key];
   if (!s) throw Object.assign(new Error('Unknown category'), { status: 404 });
@@ -71,15 +84,15 @@ async function movieShelfIn(key, page, search, language) {
   const words = String(search || '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().slice(0, 80);
   return cached('movies:' + key + ':' + p + ':' + words + ':' + language, 12 * 3600 * 1000, async () => {
     const q = ['collection:(' + (s.collection || 'feature_films') + ')', 'mediatype:(movies)', s.q,
-      words && '(title:(' + words + ') OR description:(' + words + '))', language && 'language:(' + language + ')'].filter(Boolean).join(' AND ');
+      words && '(title:(' + words + ') OR description:(' + words + '))', language && 'language:(' + language + ')', ADULT_QUERY].filter(Boolean).join(' AND ');
     const u = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(q) +
-      '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
+      '&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&fl[]=subject&sort[]=downloads+desc&rows=' + MOVIE_PAGE + '&page=' + p + '&output=json';
     const j = await getJSON(u);
     const docs = (j.response && j.response.docs) || [];
     const total = Number(j.response && j.response.numFound) || 0;
     return {
       key, name: s.name,
-      movies: docs.filter((d) => d.identifier).map((d) => ({
+      movies: docs.filter((d) => d.identifier && !isAdult(d)).map((d) => ({
         id: String(d.identifier),
         title: text(d.title) || String(d.identifier),
         year: text(d.year),
@@ -97,6 +110,7 @@ async function movieDetails(id) {
   return cached('movie:' + id, 24 * 3600 * 1000, async () => {
     const j = await getJSON('https://archive.org/metadata/' + encodeURIComponent(id));
     const md = j.metadata || {};
+    if (isAdult(md)) throw Object.assign(new Error('This film isn’t available on Huddle.'), { status: 404 });
     const files = (j.files || []).filter((f) => /\.mp4$/i.test(f.name || ''));
     // prefer a full-quality h.264 file, then any mp4
     files.sort((a, b) => rank(b) - rank(a));
