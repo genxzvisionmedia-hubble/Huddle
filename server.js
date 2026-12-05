@@ -433,16 +433,16 @@ async function browseGenreAll(key, g, cc) {
 }
 
 function isPrivateHost(host) {
-  host = host.toLowerCase().replace(/^\[|\]$/g, '');
-  return host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
-    /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
-    host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80');
+  host = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host.includes(':')) return true; // no IPv6 address literals at all (mapped, unspecified, link-local ...)
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') ||
+    /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host);
 }
 
 function pick(block, re) {
   const m = block.match(re);
   if (!m) return '';
-  return decode(m[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, '$1')).trim();
+  return decode(m[1].replace(/^<!\[CDATA\[([\s\S]{0,6000}?)\]\]>$/, '$1')).trim();
 }
 
 function decode(s) {
@@ -458,30 +458,52 @@ async function fetchEpisodes(feedUrl) {
   if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) throw new Error('bad feed url');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
-  let text;
+  let text = '';
   try {
-    const r = await fetch(u, { signal: ctrl.signal, headers: { 'User-Agent': 'Huddle/1.0' } });
+    // Follow redirects by hand (max 3) so every hop gets the same host check.
+    let r;
+    for (let hop = 0; ; hop++) {
+      r = await fetch(u, { signal: ctrl.signal, redirect: 'manual', headers: { 'User-Agent': 'Huddle/1.0' } });
+      if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+        if (hop >= 3) throw new Error('too many redirects');
+        try { u = new URL(r.headers.get('location'), u); } catch (_) { throw new Error('bad feed url'); }
+        if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) throw new Error('bad feed url');
+        try { await r.body?.cancel(); } catch (_) {}
+        continue;
+      }
+      break;
+    }
     if (!r.ok) throw new Error('feed returned ' + r.status);
-    text = (await r.text()).slice(0, 8 * 1024 * 1024);
+    // Read at most 2 MB, then stop.
+    const MAX = 1024 * 1024; const dec = new TextDecoder(); let size = 0;
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      text += dec.decode(value, { stream: true });
+      if (size >= MAX) { try { await reader.cancel(); } catch (_) {} break; }
+    }
+    text = text.slice(0, MAX);
   } finally { clearTimeout(timer); }
-  const channelArt = (text.match(/<itunes:image[^>]*href="([^"]+)"/i) || [])[1] || '';
+  const channelArt = (text.match(/<itunes:image[^>]{0,400}href="([^"]+)"/i) || [])[1] || '';
   const head = text.split(/<item[\s>]/i)[0];
-  const show = pick(head, /<title[^>]*>([\s\S]*?)<\/title>/i);
-  const about = stripHtml(pick(head, /<itunes:summary[^>]*>([\s\S]*?)<\/itunes:summary>/i) ||
-    pick(head, /<description[^>]*>([\s\S]*?)<\/description>/i)).slice(0, 1200);
+  const show = pick(head, /<title[^>]{0,400}>([\s\S]{0,6000}?)<\/title>/i);
+  const about = stripHtml(pick(head, /<itunes:summary[^>]{0,400}>([\s\S]{0,6000}?)<\/itunes:summary>/i) ||
+    pick(head, /<description[^>]{0,400}>([\s\S]{0,6000}?)<\/description>/i)).slice(0, 1200);
   const items = text.split(/<item[\s>]/i).slice(1, 101);
   const episodes = [];
   for (const block of items) {
-    const enc = block.match(/<enclosure[^>]*url="([^"]+)"/i);
+    const enc = block.match(/<enclosure[^>]{0,400}url="([^"]+)"/i);
     if (!enc) continue;
     episodes.push({
-      title: pick(block, /<title[^>]*>([\s\S]*?)<\/title>/i) || 'Untitled episode',
-      about: stripHtml(pick(block, /<itunes:summary[^>]*>([\s\S]*?)<\/itunes:summary>/i) ||
-        pick(block, /<description[^>]*>([\s\S]*?)<\/description>/i)).slice(0, 280),
+      title: pick(block, /<title[^>]{0,400}>([\s\S]{0,6000}?)<\/title>/i) || 'Untitled episode',
+      about: stripHtml(pick(block, /<itunes:summary[^>]{0,400}>([\s\S]{0,6000}?)<\/itunes:summary>/i) ||
+        pick(block, /<description[^>]{0,400}>([\s\S]{0,6000}?)<\/description>/i)).slice(0, 280),
       src: decode(enc[1]),
-      date: pick(block, /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i),
-      duration: pick(block, /<itunes:duration[^>]*>([\s\S]*?)<\/itunes:duration>/i),
-      art: decode((block.match(/<itunes:image[^>]*href="([^"]+)"/i) || [])[1] || channelArt),
+      date: pick(block, /<pubDate[^>]{0,400}>([\s\S]{0,6000}?)<\/pubDate>/i),
+      duration: pick(block, /<itunes:duration[^>]{0,400}>([\s\S]{0,6000}?)<\/itunes:duration>/i),
+      art: decode((block.match(/<itunes:image[^>]{0,400}href="([^"]+)"/i) || [])[1] || channelArt),
     });
   }
   return { show: decode(show), art: decode(channelArt), about, episodes };

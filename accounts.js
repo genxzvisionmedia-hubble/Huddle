@@ -87,7 +87,7 @@ function parseCookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) { try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch (_) { /* ignore a broken cookie */ } }
   }
   return out;
 }
@@ -171,10 +171,14 @@ function createAccounts(db) {
         user = await db.get('SELECT * FROM users WHERE email = ?', [g.email]);
         if (user) {
           if (user.google_sub) throw new HttpError(409, 'That email is linked to a different Google account.');
-          await db.run('UPDATE users SET google_sub = ? WHERE id = ?', [g.sub, user.id]);
-          // Google just proved who owns this email: sign out any other sessions on the account.
+          if (user.banned) throw new HttpError(403, 'This account has been suspended.');
+          // Google just proved who owns this email. Anything set up before that proof (a password,
+          // a reset link, a signed-in session) may belong to someone else, so throw it all away.
+          // The owner can add a new password with "Forgot password?".
+          await db.run('UPDATE users SET google_sub = ?, pass_hash = ? WHERE id = ?', [g.sub, NO_PASSWORD, user.id]);
+          await db.run('DELETE FROM password_resets WHERE user_id = ?', [user.id]);
           await db.run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
-          user.google_sub = g.sub;
+          user.google_sub = g.sub; user.pass_hash = NO_PASSWORD;
         }
       }
       if (!user) {
@@ -324,6 +328,9 @@ function createAccounts(db) {
       if (!checkPassword(String(body.current || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Your current password is wrong.'); }
       const next = validPassword(body.next);
       await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(next), u.id]);
+      // Sign out every other device, keep this one.
+      const mine = parseCookies(req)[COOKIE];
+      await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [u.id, mine ? sha256(mine) : '']);
     },
 
     // ---- forgot password ----

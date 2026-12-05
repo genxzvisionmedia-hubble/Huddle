@@ -12,6 +12,7 @@ const clientId = () => String(process.env.GOOGLE_CLIENT_ID || '').trim();
 const enabled = () => /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId());
 
 let keys = { at: 0, ttl: 0, byKid: new Map() };
+let lastForced = 0; // an unknown key id can only trigger one refetch a minute
 async function googleKeys(force) {
   if (!force && keys.byKid.size && Date.now() - keys.at < keys.ttl) return keys.byKid;
   const ctrl = new AbortController();
@@ -45,7 +46,10 @@ async function verifyIdToken(token) {
   try { header = b64json(parts[0]); claims = b64json(parts[1]); } catch (_) { throw bad(); }
   if (!header || header.alg !== 'RS256' || typeof header.kid !== 'string') throw bad();
   let key = (await googleKeys(false)).get(header.kid);
-  if (!key) key = (await googleKeys(true)).get(header.kid); // Google rotated its keys
+  if (!key && Date.now() - lastForced > 60000) { // Google may have rotated its keys
+    lastForced = Date.now();
+    key = (await googleKeys(true)).get(header.kid);
+  }
   if (!key) throw bad();
   const ok = crypto.verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), key, Buffer.from(parts[2], 'base64url'));
   if (!ok) throw bad();
