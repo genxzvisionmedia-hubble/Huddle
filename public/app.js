@@ -1880,6 +1880,7 @@ async function applyState(st) {
     // show the right screen: cover art, film, YouTube or Twitch
     $('art').hidden = k !== 'audio';
     audio.hidden = k !== 'video';
+    $('npFs').hidden = k !== 'video';
     $('ytWrap').hidden = k !== 'youtube';
     $('twWrap').hidden = k !== 'twitch';
     $('np').classList.toggle('parked', k !== 'audio');
@@ -1892,6 +1893,16 @@ async function applyState(st) {
   }
   sync(true);
 }
+
+// Full screen for classic films (YouTube's own player has its own button). The room's play, seek and volume
+// still work; iPhones use their own full-screen player, which pauses and plays for you only until you close it.
+$('npFs').addEventListener('click', () => {
+  try {
+    if (audio.requestFullscreen) audio.requestFullscreen();
+    else if (audio.webkitEnterFullscreen) audio.webkitEnterFullscreen();
+    else if (audio.webkitRequestFullscreen) audio.webkitRequestFullscreen();
+  } catch (_) { toast('Full screen isn’t available here'); }
+});
 
 let unlocked = false, askedForSound = false;
 function unlockAudio() {
