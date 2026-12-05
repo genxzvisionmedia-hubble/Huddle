@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Huddle</title>
 <meta name="description" content="Watch and listen together: podcasts, YouTube, movies, anime and live sports in sync with up to 3 friends, while you talk by voice and video.">
-<meta name="theme-color" content="#0b0b10">
+<meta name="theme-color" content="#f6f3ea">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Huddle">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=chillax@500,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -67,7 +67,7 @@
     <div class="logo-row small"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">Huddle</span></div>
     <div class="appbar-right">
       <a class="donate" href="#" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-10-9.3C.4 8.4 2.3 4.5 6 4.5c2.2 0 3.6 1.2 4.5 2.6l1.5 2 1.5-2c.9-1.4 2.3-2.6 4.5-2.6 3.7 0 5.6 3.9 4 7.2C19.5 16.4 12 21 12 21z"/></svg><span>Donate</span></a>
-      <span class="room-chip" title="Room code"><strong id="roomCode">——</strong></span>
+      <span class="room-chip" title="Room code"><strong id="roomCode">…</strong></span>
       <button class="icon-btn accent" id="inviteBtn" aria-label="Invite friends">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
       </button>
@@ -361,9 +361,9 @@
       <div class="show-hero">
         <div class="show-bg" id="showBg" aria-hidden="true"></div>
         <img id="modalArt" class="show-art" alt="">
-        <span class="eyebrow">Podcast</span>
         <h1 id="modalTitle" class="show-title"></h1>
         <p id="modalAuthor" class="muted"></p>
+        <span class="eyebrow">Podcast</span>
       </div>
       <div class="show-body">
         <div class="row-btns">
