@@ -145,7 +145,11 @@ function recordPlays(room, media) {
 async function handleEvents(req, res, url, user) {
   const code = clean(url.searchParams.get('room'), 16).toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!code) { res.writeHead(400); return res.end('missing room'); }
-  const room = getRoom(code);
+  // Guests can only join a room an account holder is already in (the account holder is who invited them).
+  // A guest never opens a room, so a blocked person can't slip back into an empty one.
+  const existing = rooms.get(code);
+  const guestNeedsAccount = !user && !(existing && [...existing.peers.values()].some((p) => p.userId));
+  const room = guestNeedsAccount ? null : getRoom(code);
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -157,6 +161,15 @@ async function handleEvents(req, res, url, user) {
 
   if ((closedRooms.get(code) || 0) > Date.now()) {
     sse(res, { type: 'closed' });
+    return res.end();
+  }
+  if (!room) {
+    sse(res, { type: 'needaccount' });
+    return res.end();
+  }
+  const ip = clientIp(req);
+  if (room.banned && room.banned.has(ip)) { // removed by someone in this room; applies to guests and signed-in people alike
+    sse(res, { type: 'blocked' });
     return res.end();
   }
   if (user) {
@@ -183,6 +196,7 @@ async function handleEvents(req, res, url, user) {
     avatar: user ? (user.avatar || '') : (CHARACTERS.includes(url.searchParams.get('avatar')) ? url.searchParams.get('avatar') : ''),
     muted: false,
     cam: false,
+    ip,
     res,
   };
   if (user) accounts.recordRoom(user.id, code).catch((e) => console.error('rooms:', e.message));
@@ -310,8 +324,15 @@ function handleSend(body) {
     case 'block': {
       const target = room.peers.get(body.to);
       if (!peer.userId) return [403, { error: 'Sign up to block people.' }];
-      if (!target || target === peer || !target.userId) return [400, { error: 'Guests can’t be blocked. Report them instead.' }];
-      accounts.block(peer.userId, target.userId).catch((e) => console.error('block:', e.message));
+      if (!target || target === peer) return [400, { error: 'Nobody to block' }];
+      if (target.userId) accounts.block(peer.userId, target.userId).catch((e) => console.error('block:', e.message));
+      // Remove them from this room now, and keep that device out of it until the room closes.
+      if (!room.banned) room.banned = new Set();
+      if (target.ip) room.banned.add(target.ip);
+      room.peers.delete(target.id);
+      kick(room, target, 'kicked');
+      broadcast(room, { type: 'leave', id: target.id });
+      addLog(room, '@' + target.name + ' was removed');
       return [200, { ok: true }];
     }
     case 'report': {
@@ -539,12 +560,25 @@ async function cacheSet(key, data) {
   try {
     await store.run('INSERT INTO api_cache (key, data, t) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, t = excluded.t',
       [key, JSON.stringify(data), entry.t]);
-    if (Math.random() < 0.05) await store.run('DELETE FROM api_cache WHERE t < ?', [Date.now() - 30 * 864e5]); // never keep YouTube data past 30 days
+    if (Math.random() < 0.05) {
+      await store.run('DELETE FROM api_cache WHERE t < ?', [Date.now() - 30 * 864e5]); // never keep YouTube data past 30 days
+      await store.run('DELETE FROM api_cache WHERE key IN (SELECT key FROM api_cache ORDER BY t DESC LIMIT -1 OFFSET 5000)'.replace('LIMIT -1 OFFSET', process.env.DATABASE_URL ? 'OFFSET' : 'LIMIT -1 OFFSET')); // keep the newest 5000
+    }
   } catch (e) { console.error('cache save:', e.message); }
 }
 
 // One page of YouTube results plus the token for the next page (null at the end).
-async function searchYouTubePage(q, opts, pageToken) {
+const ytSpend = new Map(); // ip -> { n, until }: fresh YouTube searches (the ones that use the daily quota)
+function ytAllow(ip) {
+  if (!ip) return true;
+  const now = Date.now();
+  if (ytSpend.size > 5000) for (const [k, v] of ytSpend) if (v.until < now) ytSpend.delete(k);
+  let a = ytSpend.get(ip);
+  if (!a || a.until < now) { a = { n: 0, until: now + 3600 * 1000 }; ytSpend.set(ip, a); }
+  return ++a.n <= 25; // 25 new searches per person per hour; repeats come from the cache and are free
+}
+
+async function searchYouTubePage(q, opts, pageToken, ip) {
   opts = opts || {};
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new Error('YouTube search is not set up on this server');
@@ -552,6 +586,7 @@ async function searchYouTubePage(q, opts, pageToken) {
   const cacheKey = 'yt:' + JSON.stringify([q, { ...opts, title: opts.title ? String(opts.title) : '' }, token]);
   const hit = await cacheGet(cacheKey);
   if (hit && Date.now() - hit.t < (opts.live ? YT_LIVE_MS : YT_FRESH_MS)) return hit.data;
+  if (!ytAllow(ip)) throw Object.assign(new Error('You’ve searched a lot just now. Try again in a little while.'), { status: 429 });
   // only videos that can play inside another site, so nothing shows up that won't play in Huddle
   let u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=50&safeSearch=' + (opts.strict ? 'strict' : 'moderate') + '&q=' +
     encodeURIComponent(q) + '&key=' + encodeURIComponent(key);
@@ -587,7 +622,7 @@ async function searchYouTubePage(q, opts, pageToken) {
   await cacheSet(cacheKey, data);
   return data;
 }
-const searchYouTube = async (q, opts) => (await searchYouTubePage(q, opts)).videos;
+const searchYouTube = async (q, opts, ip) => (await searchYouTubePage(q, opts, '', ip)).videos;
 
 const YT_SHELVES = {
   podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
@@ -821,7 +856,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/genres') return json(res, 200, Object.entries(GENRES).map(([key, g]) => ({ key, name: g.name })));
     if (url.pathname === '/api/browse') return json(res, 200, await browseGenre(url.searchParams.get('genre') || 'top', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), regionOf(req)));
     if (url.pathname === '/api/episodes') return json(res, 200, await fetchEpisodes(url.searchParams.get('feed') || ''));
-    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) || COUNTRY_LANG[regionOf(req)] || '' }));
+    if (url.pathname === '/api/youtube') return json(res, 200, await searchYouTube(clean(url.searchParams.get('q'), 100), { region: regionOf(req), hl: langOf(req) || COUNTRY_LANG[regionOf(req)] || '' }, clientIp(req)));
     if (url.pathname === '/api/movieshelves') return json(res, 200, catalog.movieShelves());
     if (url.pathname === '/api/movies') {
       const shelf = await catalog.movieShelf(url.searchParams.get('shelf') || 'popular', url.searchParams.get('page'), clean(url.searchParams.get('q'), 80), langOf(req) || COUNTRY_LANG[regionOf(req)] || 'en');
@@ -846,7 +881,7 @@ const server = http.createServer(async (req, res) => {
       // The page id sent back is "<page number>~<YouTube's token>".
       const m = /^([1-9])~([A-Za-z0-9_-]{1,64})$/.exec(url.searchParams.get('page') || '');
       const pageNo = m ? Number(m[1]) : 1;
-      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, short: !!s.short, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, m ? m[2] : '');
+      const page = await searchYouTubePage(within ? within + ' ' + base : base, { live: !!s.live, long: !!s.long, short: !!s.short, strict: !!s.strict, lang: s.lang || '', title: s.title || null, region, hl }, m ? m[2] : '', clientIp(req));
       const next = page.next && pageNo < YT_MAX_PAGES ? (pageNo + 1) + '~' + page.next : null;
       return json(res, 200, { name: s.name, videos: page.videos, next });
     }

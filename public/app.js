@@ -503,6 +503,12 @@ function handle(m) {
       $('lobbyError').hidden = false;
       $('joinBtn').disabled = false;
       return;
+    case 'needaccount':
+      S.es.close();
+      $('lobbyError').textContent = 'That room isn’t open yet. Ask a friend with an account to start it, or sign up free to start your own.';
+      $('lobbyError').hidden = false;
+      $('joinBtn').disabled = false;
+      return;
     case 'full':
       S.es.close();
       $('lobbyError').textContent = 'That room is full (' + m.max + ' people max). Try another code.';
@@ -1600,15 +1606,15 @@ function openReport(p) {
       document.querySelectorAll('#reportReasons .reason').forEach((b) => b.setAttribute('aria-checked', b === e.currentTarget ? 'true' : 'false'));
     },
   })));
-  $('blockBtn').hidden = !S.user || p.guest;
-  $('blockBtn').textContent = 'Block ' + p.name;
+  $('blockBtn').hidden = !S.user;
+  $('blockBtn').textContent = (p.guest ? 'Remove ' : 'Block ') + p.name;
   $('reportSheet').hidden = false;
 }
 $('blockBtn').addEventListener('click', async () => {
-  if (!reportTarget || !confirm('Block ' + reportTarget.name + '? They won’t be able to add you, see when you’re online, or join rooms you’re in.')) return;
+  if (!reportTarget || !confirm((reportTarget.guest ? 'Remove ' : 'Block ') + reportTarget.name + '? They’ll be taken out of this room and can’t come back to it.')) return;
   const ok = await send('block', { to: reportTarget.id });
   $('reportSheet').hidden = true;
-  if (ok) toast(reportTarget.name + ' is blocked');
+  if (ok) toast(reportTarget.name + (reportTarget.guest ? ' was removed' : ' is blocked'));
 });
 document.querySelectorAll('[data-close-report]').forEach((b) => b.addEventListener('click', () => { $('reportSheet').hidden = true; }));
 $('reportForm').addEventListener('submit', async (e) => {
