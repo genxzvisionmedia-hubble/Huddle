@@ -395,6 +395,18 @@ function createAccounts(db) {
         [crypto.randomUUID(), r.reporterId, clean(r.reporterName, 40), r.reportedId, clean(r.reportedName, 40), r.room, clean(r.reason, 300) || 'No reason given', Date.now()]);
     },
 
+    // ---- feedback and questions (from the You screen) ----
+    async addFeedback(req, body, ip) {
+      checkRate(ip);
+      noteFailure(ip); // counts toward the per-IP limit, so it can't be used to flood the owner
+      const text = String(body.text || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().slice(0, 1000);
+      if (text.length < 3) throw new HttpError(400, 'Please write a little more.');
+      const u = await userFromRequest(req);
+      const name = u ? '@' + u.username : (clean(body.name, 24) || 'Guest');
+      await db.run('INSERT INTO feedback (id, user_id, name, text, created_at, resolved) VALUES (?, ?, ?, ?, ?, 0)',
+        [crypto.randomUUID(), u ? u.id : null, name, text, Date.now()]);
+    },
+
     // ---- owner dashboard ----
     admin: {
       async stats() {
@@ -405,6 +417,7 @@ function createAccounts(db) {
           newUsers7d: await n('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', [week]),
           plays7d: await n('SELECT COUNT(*) AS n FROM history WHERE played_at > ?', [week]),
           openReports: await n('SELECT COUNT(*) AS n FROM reports WHERE resolved = 0'),
+          openFeedback: await n('SELECT COUNT(*) AS n FROM feedback WHERE resolved = 0'),
           banned: await n('SELECT COUNT(*) AS n FROM users WHERE banned = 1'),
         };
       },
@@ -424,6 +437,13 @@ function createAccounts(db) {
       async reports() {
         const rows = await db.all('SELECT * FROM reports WHERE resolved = 0 ORDER BY created_at DESC LIMIT 100');
         return rows.map((r) => Object.assign(r, { created_at: Number(r.created_at) }));
+      },
+      async feedback() {
+        const rows = await db.all('SELECT id, user_id, name, text, created_at FROM feedback WHERE resolved = 0 ORDER BY created_at DESC LIMIT 100');
+        return rows.map((r) => Object.assign(r, { created_at: Number(r.created_at) }));
+      },
+      async resolveFeedback(id) {
+        await db.run('UPDATE feedback SET resolved = 1 WHERE id = ?', [String(id || '')]);
       },
       async resolveReport(id) {
         await db.run('UPDATE reports SET resolved = 1 WHERE id = ?', [String(id || '')]);

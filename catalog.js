@@ -1,6 +1,7 @@
 // Browsable catalogs beyond podcasts:
 //   - Movies: free, public-domain feature films from the Internet Archive (no key needed)
 //   - Live:   popular live streams on Twitch (needs a free TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET)
+//   - Vimeo:  short films, documentaries, music videos (needs a free VIMEO_TOKEN)
 
 'use strict';
 
@@ -191,7 +192,57 @@ async function liveShelf(key) {
   });
 }
 
+// ---------------- Vimeo ----------------
+// Needs VIMEO_TOKEN: an access token from a free app at developer.vimeo.com (public scope is enough).
+// Only videos whose owners allow embedding anywhere are shown, since they play in Vimeo's own player inside Huddle.
+const vimeoEnabled = () => /^[A-Za-z0-9]{20,64}$/.test(String(process.env.VIMEO_TOKEN || '').trim());
+const VIMEO_FIELDS = 'uri,name,duration,user.name,pictures.sizes,privacy.embed,content_rating';
+function vimeo(path) {
+  if (!vimeoEnabled()) throw Object.assign(new Error('Vimeo isn’t set up on this server yet.'), { status: 404 });
+  return getJSON('https://api.vimeo.com/' + path, {
+    headers: { Authorization: 'bearer ' + String(process.env.VIMEO_TOKEN).trim(), Accept: 'application/vnd.vimeo.*+json;version=3.4' },
+  });
+}
+async function vimeoShelves() {
+  if (!vimeoEnabled()) return [];
+  const cats = await cached('vimeo:cats', 24 * 3600 * 1000, async () => {
+    const j = await vimeo('categories?per_page=50&fields=uri,name');
+    return (j.data || []).map((x) => ({ key: String(x.uri || '').split('/').pop(), name: String(x.name || '') }))
+      .filter((x) => /^[a-z0-9_-]{2,40}$/.test(x.key) && x.name && !/sports/.test(x.key));
+  }).catch(() => []);
+  return [{ key: 'staffpicks', name: 'Staff Picks' }].concat(cats);
+}
+async function vimeoShelf(key, page, q) {
+  key = String(key || 'staffpicks');
+  if (!/^[a-z0-9_-]{2,40}$/.test(key)) throw Object.assign(new Error('Unknown category'), { status: 404 });
+  page = Math.min(Math.max(parseInt(page, 10) || 1, 1), 20);
+  q = String(q || '').slice(0, 80);
+  const qs = 'per_page=24&page=' + page + '&fields=' + VIMEO_FIELDS + '&filter=embeddable&filter_embeddable=true';
+  const path = q ? 'videos?query=' + encodeURIComponent(q) + '&' + qs
+    : key === 'staffpicks' ? 'channels/staffpicks/videos?sort=date&' + qs
+    : 'categories/' + key + '/videos?sort=popular&' + qs;
+  return cached('vimeo:' + path, 6 * 3600 * 1000, async () => {
+    const j = await vimeo(path);
+    const videos = (j.data || []).filter((x) => x && x.privacy && x.privacy.embed === 'public'
+      && !(Array.isArray(x.content_rating) && x.content_rating.some((r) => /nudity|violence|drugs|language|unrated/i.test(r))))
+      .map((x) => {
+        const sizes = (x.pictures && x.pictures.sizes) || [];
+        const pic = sizes.find((s) => s.width >= 640) || sizes[sizes.length - 1] || {};
+        return {
+          id: String(x.uri || '').split('/').pop(),
+          title: String(x.name || 'Untitled').slice(0, 200),
+          by: String((x.user && x.user.name) || '').slice(0, 100),
+          thumb: /^https:\/\//.test(pic.link || '') ? pic.link : '',
+          duration: Number(x.duration) || 0,
+        };
+      }).filter((v) => /^[0-9]{3,12}$/.test(v.id));
+    const next = j.paging && j.paging.next && page < 20 ? String(page + 1) : null;
+    return { key, videos, next };
+  });
+}
+
 module.exports = {
+  vimeoEnabled, vimeoShelves, vimeoShelf,
   movieShelves: () => Object.entries(MOVIE_SHELVES).map(([key, s]) => ({ key, name: s.name })),
   movieShelf, movieDetails,
   liveShelves: () => (twitchEnabled() ? Object.entries(LIVE_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []),

@@ -73,11 +73,12 @@ function clean(str, max) {
 
 function cleanMedia(m) {
   if (!m || typeof m !== 'object') return null;
-  const kind = ['youtube', 'video', 'twitch'].includes(m.kind) ? m.kind : 'audio';
+  const kind = ['youtube', 'video', 'twitch', 'vimeo'].includes(m.kind) ? m.kind : 'audio';
   const src = clean(m.src, 2000);
   if (!src) return null;
   if (kind === 'youtube' && !/^[A-Za-z0-9_-]{6,20}$/.test(src)) return null;
   if (kind === 'twitch' && !/^[A-Za-z0-9_]{2,30}$/.test(src)) return null;
+  if (kind === 'vimeo' && !/^[0-9]{3,12}$/.test(src)) return null;
   if ((kind === 'audio' || kind === 'video') && !/^https?:\/\//i.test(src)) return null;
   const art = clean(m.art, 1000);
   return {
@@ -806,6 +807,8 @@ async function handleAccountRoutes(req, res, url) {
   if (p === '/api/me' && m === 'GET') {
     const u = await accounts.userFromRequest(req);
     json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl(), googleClientId: google.enabled() ? google.clientId() : '' });
+  } else if (p === '/api/feedback' && m === 'POST') {
+    await accounts.addFeedback(req, await readJson(req), clientIp(req)); json(res, 200, { ok: true });
   } else if (p === '/api/me' && m === 'PATCH') {
     json(res, 200, { user: await accounts.updateProfile(req, await readJson(req)) });
   } else if (p === '/api/auth/signup' && m === 'POST') {
@@ -881,6 +884,10 @@ async function handleAccountRoutes(req, res, url) {
       json(res, 200, { ok: true });
     } else if (p === '/api/admin/reports' && m === 'GET') {
       json(res, 200, await accounts.admin.reports());
+    } else if (p === '/api/admin/feedback' && m === 'GET') {
+      json(res, 200, await accounts.admin.feedback());
+    } else if (p === '/api/admin/feedback/resolve' && m === 'POST') {
+      await accounts.admin.resolveFeedback((await readJson(req)).id); json(res, 200, { ok: true });
     } else if (p === '/api/admin/reports/resolve' && m === 'POST') {
       await accounts.admin.resolveReport((await readJson(req)).id); json(res, 200, { ok: true });
     } else {
@@ -917,6 +924,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/sportshelves') return json(res, 200, sports.shelves(regionOf(req)));
     if (url.pathname === '/api/sports') return json(res, 200, await sports.shelf(url.searchParams.get('shelf') || 'today', regionOf(req)));
+    if (url.pathname === '/api/vimeoshelves') return json(res, 200, await catalog.vimeoShelves());
+    if (url.pathname === '/api/vimeo') return json(res, 200, await catalog.vimeoShelf(url.searchParams.get('shelf'), url.searchParams.get('page'), clean(url.searchParams.get('q'), 80)));
     if (url.pathname === '/api/liveshelves') return json(res, 200, catalog.liveShelves());
     if (url.pathname === '/api/live') return json(res, 200, await catalog.liveShelf(url.searchParams.get('shelf') || 'top'));
     if (url.pathname === '/api/ytshelves') return json(res, 200, process.env.YOUTUBE_API_KEY ? Object.entries(YT_SHELVES).map(([key, s]) => ({ key, name: s.name })) : []);

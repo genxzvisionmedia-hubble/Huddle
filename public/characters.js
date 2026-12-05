@@ -1,6 +1,7 @@
 /* Huddle characters: the avatars people pick for themselves.
    Every character is the same squishy blob with its own colour, eyes and accessory.
-   window.HuddleCharacters.svg(key) returns static SVG markup (no user data inside). */
+   window.HuddleCharacters.svg(key) returns static SVG markup (no user data inside).
+   The face parts are grouped (ch-all, ch-gaze, ch-eyes, ch-mouth) so app.css can animate them. */
 (() => {
   'use strict';
   const INK = '#160804';
@@ -53,7 +54,7 @@
     const c = BY_KEY[key];
     if (!c) return '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="36 44 168 168" width="100%" height="100%" aria-hidden="true">
-      <rect x="36" y="44" width="168" height="168" fill="${c.bg}"/>${BODY(c.body)}${CHEEKS}${EYES[c.eyes]}${MOUTH[c.mouth]}${ACC[c.acc]}</svg>`;
+      <rect x="36" y="44" width="168" height="168" fill="${c.bg}"/><g class="ch-all">${BODY(c.body)}${CHEEKS}<g class="ch-gaze"><g class="ch-eyes">${EYES[c.eyes]}</g></g><g class="ch-mouth">${MOUTH[c.mouth]}</g>${ACC[c.acc]}</g></svg>`;
   }
 
   window.HuddleCharacters = { list: LIST, svg, has: (k) => !!BY_KEY[k] };

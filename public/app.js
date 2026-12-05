@@ -546,7 +546,7 @@ function handle(m) {
       location.href = '/?notice=' + m.type;
       return;
     case 'ping': S.offset = m.t - Date.now(); return;
-    case 'join': S.peers.set(m.peer.id, m.peer); renderPeers(); toast(m.peer.name + ' joined'); return;
+    case 'join': S.peers.set(m.peer.id, m.peer); renderPeers(); greet(m.peer.id); toast(m.peer.name + ' joined'); return;
     case 'leave': S.peers.delete(m.id); closePeer(m.id); renderPeers(); return;
     case 'peer': S.peers.set(m.peer.id, m.peer); renderPeers(); return;
     case 'state': applyState(m.state); return;
@@ -699,6 +699,7 @@ let genres = [];
 let ytShelves = [];
 let movieShelves = [];
 let liveShelves = [];
+let vimeoShelves = [];
 let sportShelves = [];
 let homeMode = 'podcasts';
 
@@ -708,7 +709,9 @@ async function loadHome() {
   try { movieShelves = await getJSON('/api/movieshelves'); } catch (_) { movieShelves = []; }
   try { liveShelves = await getJSON('/api/liveshelves'); } catch (_) { liveShelves = []; }
   try { sportShelves = await getJSON('/api/sportshelves'); } catch (_) { sportShelves = []; }
+  try { vimeoShelves = await getJSON('/api/vimeoshelves'); } catch (_) { vimeoShelves = []; }
   document.querySelector('#modeSeg [data-mode="live"]').hidden = !liveShelves.length; // Twitch is optional
+  document.querySelector('#modeSeg [data-mode="vimeo"]').hidden = !vimeoShelves.length; // Vimeo is optional
   loadSpotlight();
   renderHome();
 }
@@ -734,6 +737,15 @@ const MODES = {
     fetch: (key, page, q) => getJSON('/api/ytbrowse?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.videos.map(videoTile), next: d.next || null })),
     rows: () => ytShelves.filter((y) => y.key !== 'shorts'),
     empty: 'YouTube rows (live streams, video podcasts and categories) appear once a YouTube key is added to the server. Until then, paste any YouTube link above.',
+  },
+  // Vimeo: many categories, so they sit in a drop-down instead of a row of chips.
+  vimeo: {
+    wide: true,
+    dropdown: true,
+    chips: () => vimeoShelves.filter((v) => v.key !== 'staffpicks'),
+    fetch: (key, page, q) => getJSON('/api/vimeo?shelf=' + key + pageParam(page) + qParam(q)).then((d) => ({ tiles: d.videos.map(vimeoTile), next: d.next || null })),
+    rows: () => vimeoShelves.slice(0, 6),
+    empty: 'Vimeo shows up here once it’s connected to Huddle (it’s free; see the README).',
   },
   movies: {
     wide: true,
@@ -766,10 +778,9 @@ function renderHome() {
   const mode = MODES[homeMode];
   $('catView').hidden = true; $('homeMain').hidden = false;
   $('spotlight').hidden = homeMode !== 'podcasts' || !spotCount;
-  $('ytForm').hidden = !(homeMode === 'podcasts' || homeMode === 'youtube');
-  $('ytSearchForm').hidden = homeMode !== 'youtube' || !ytShelves.length;
-  $('homeMain').prepend(homeMode === 'youtube' ? $('ytForm') : $('spotlight'));
-  if (homeMode === 'youtube') $('homeMain').prepend($('ytSearchForm'));
+  $('ytForm').hidden = homeMode !== 'podcasts';
+  $('ytSearchForm').hidden = homeMode !== 'youtube';
+  $('homeMain').prepend(homeMode === 'youtube' ? $('ytSearchForm') : $('spotlight'));
   if (homeMode !== 'youtube') $('spotlight').after($('ytForm'));
   renderCats();
   $('catBack').hidden = !!mode.grid;
@@ -788,6 +799,18 @@ function renderHome() {
 function renderCats() {
   const cats = $('cats');
   const chips = [{ key: '', name: 'For you' }].concat(MODES[homeMode].chips());
+  if (MODES[homeMode].dropdown) {
+    // A drop-down (the phone's own picker) for tabs with lots of categories
+    cats.hidden = chips.length < 2;
+    const sel = el('select', { class: 'cat-select', 'aria-label': 'Pick a category' },
+      ...chips.map((c) => el('option', { value: c.key, text: c.key ? c.name : 'All categories' })));
+    sel.addEventListener('change', () => {
+      const c = chips.find((x) => x.key === sel.value);
+      if (!c || !c.key) closeCategory(); else showCategory(c);
+    });
+    cats.replaceChildren(sel);
+    return;
+  }
   cats.hidden = chips.length < 2;
   cats.scrollLeft = 0;
   cats.replaceChildren(...chips.map((c) => el('button', {
@@ -919,11 +942,15 @@ function searchYouTubeFor(q) {
   showScreen('screenSearch');
   runSearch();
 }
-$('ytSearchForm').addEventListener('submit', (e) => {
+// One box: a pasted YouTube link plays, anything else searches YouTube.
+$('ytSearchForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('ytSearchInput').value.trim();
   if (!q) return;
   $('ytSearchInput').blur();
+  const id = parseYouTube(q);
+  if (id) { $('ytSearchInput').value = ''; openVideo(await videoFromId(id)); return; }
+  if (!S.config.youtubeSearch && !ytShelves.length) return toast('That doesn’t look like a YouTube link');
   searchYouTubeFor(q);
 });
 
@@ -947,6 +974,19 @@ function startShorts(i) {
   unlockAudio();
   const list = shortsList.slice(i, i + 30).map((v) => Object.assign(videoMedia(v), { short: true }));
   send('control', { action: 'shorts', list }).then((ok) => { if (ok) openOverlay('np'); });
+}
+
+function vimeoTile(v) {
+  return el('button', { class: 'tile wide', 'aria-label': v.title, onclick: () => openVimeo(v) },
+    el('div', { class: 'tile-art' }, img(v.thumb), v.duration ? el('span', { class: 'viewers', text: fmt(v.duration) }) : null),
+    el('span', { class: 'tile-title', text: v.title }),
+    el('span', { class: 'tile-sub', text: v.by || 'Vimeo' }));
+}
+function openVimeo(v) {
+  openMediaPage({
+    eyebrow: 'Vimeo', title: v.title, sub: v.by || '', about: '', art: v.thumb,
+    media: { kind: 'vimeo', src: v.id, title: v.title, show: (v.by ? v.by + ' · ' : '') + 'Vimeo', art: safeImg(v.thumb) },
+  });
 }
 
 function videoTile(v) {
@@ -1662,7 +1702,32 @@ async function adminPost(url, body) {
   try { await postJSON(url, body); return true; } catch (ex) { toast(ex.message); return false; }
 }
 
-function loadAdmin() { loadAdminStats(); loadAdminReports(); loadAdminRooms(); loadAdminUsers(); }
+$('feedbackForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('feedbackText').value.trim();
+  if (text.length < 3) return toast('Please write a little more.');
+  try {
+    await postJSON('/api/feedback', { text, name: S.name || '' });
+    $('feedbackText').value = '';
+    toast('Thanks! The owner will read it.');
+  } catch (ex) { toast(ex.message); }
+});
+
+function loadAdmin() { loadAdminStats(); loadAdminReports(); loadAdminFeedback(); loadAdminRooms(); loadAdminUsers(); }
+
+async function loadAdminFeedback() {
+  const ul = $('adminFeedback');
+  try {
+    const list = await getJSON('/api/admin/feedback');
+    ul.replaceChildren(...(list.length ? list.map((f) => el('li', { class: 'li' },
+      el('div', { class: 'li-text' },
+        el('span', { class: 'report-reason', text: f.text }),
+        el('span', { class: 'li-sub', text: f.name + ' · ' + ago(f.created_at) })),
+      el('div', { class: 'li-actions' },
+        el('button', { class: 'btn', text: 'Done', onclick: async () => { if (await adminPost('/api/admin/feedback/resolve', { id: f.id })) loadAdmin(); } }))))
+      : [el('li', { class: 'empty', text: 'No new feedback.' })]));
+  } catch (ex) { ul.replaceChildren(el('li', { class: 'empty', text: ex.message })); }
+}
 
 async function loadAdminStats() {
   try {
@@ -1671,7 +1736,8 @@ async function loadAdminStats() {
     $('adminStats').replaceChildren(
       stat(s.users, 'Accounts'), stat(s.newUsers7d, 'New this week'),
       stat(s.online, 'Listening now'), stat(s.liveRooms, 'Live rooms'),
-      stat(s.plays7d, 'Plays this week'), stat(s.openReports, 'Open reports', s.openReports > 0));
+      stat(s.plays7d, 'Plays this week'), stat(s.openReports, 'Open reports', s.openReports > 0),
+      stat(s.openFeedback || 0, 'New feedback', s.openFeedback > 0));
   } catch (ex) { $('adminStats').replaceChildren(el('p', { class: 'empty', text: ex.message })); }
 }
 
@@ -1842,6 +1908,46 @@ function renderCcList(tracks) {
 $('npCc').addEventListener('click', openCaptions);
 document.querySelectorAll('[data-close-cc]').forEach((b) => b.addEventListener('click', () => { $('ccSheet').hidden = true; }));
 
+// ---- Vimeo: Vimeo's own player, driven through its official player API ----
+let vm = null, vmReady = false, vmApiPromise = null, vmId = null;
+const vmState = { t: 0, d: NaN, paused: true };
+function loadVimeoApi() {
+  if (vmApiPromise) return vmApiPromise;
+  vmApiPromise = new Promise((resolve, reject) => {
+    const s = el('script', { src: 'https://player.vimeo.com/api/player.js' });
+    s.onload = resolve; s.onerror = () => { vmApiPromise = null; reject(new Error('Vimeo player failed to load')); };
+    document.head.append(s);
+  });
+  return vmApiPromise;
+}
+async function ensureVimeo(id) {
+  await loadVimeoApi();
+  if (!vm) {
+    vm = new Vimeo.Player('vmPlayer', { id: Number(id), playsinline: true, dnt: true, title: false, byline: false, portrait: false });
+    vmId = id;
+    vm.on('timeupdate', (d) => { vmState.t = d.seconds; vmState.d = d.duration; });
+    vm.on('play', () => { vmState.paused = false; onVimeoUser('play'); });
+    vm.on('pause', () => { vmState.paused = true; onVimeoUser('pause'); });
+    vm.on('seeked', (d) => { vmState.t = d.seconds; onVimeoUser('seek'); });
+    vm.on('ended', () => { vmState.paused = true; if (S.state && S.state.media && S.state.media.kind === 'vimeo') send('control', { action: 'next', src: S.state.media.src }); });
+    await vm.ready();
+    vmReady = true;
+  } else if (vmId !== id) {
+    vmReady = false; vmState.t = 0; vmState.paused = true;
+    await vm.loadVideo(Number(id));
+    vmId = id; vmReady = true;
+  }
+  applyVolume();
+}
+// Someone used Vimeo's own buttons: copy that to the whole room (like YouTube).
+function onVimeoUser(what) {
+  if (!S.state || !S.state.media || S.state.media.kind !== 'vimeo' || !vmReady) return;
+  if (Date.now() - lastApply < 1500) return; // that change was us
+  if (what === 'pause' && S.state.playing) send('control', { action: 'pause', pos: vmState.t });
+  else if (what === 'play' && !S.state.playing) send('control', { action: 'play', pos: vmState.t });
+  else if (what === 'seek' && Math.abs(vmState.t - expectedPos()) > 2) send('control', { action: 'seek', pos: vmState.t });
+}
+
 function loadTwitchApi() {
   if (twApiPromise) return twApiPromise;
   twApiPromise = new Promise((resolve, reject) => {
@@ -1868,16 +1974,19 @@ const P = {
   time() {
     const k = this.kind();
     if (k === 'twitch') return 0;
+    if (k === 'vimeo') return vmState.t;
     return k === 'youtube' ? (ytReady && yt.getCurrentTime ? yt.getCurrentTime() : 0) : audio.currentTime;
   },
   duration() {
     const k = this.kind();
     if (k === 'twitch') return NaN;
+    if (k === 'vimeo') return vmState.d;
     return k === 'youtube' ? (ytReady && yt.getDuration ? yt.getDuration() : NaN) : audio.duration;
   },
   paused() {
     const k = this.kind();
     if (k === 'twitch') return !twReady || tw.isPaused();
+    if (k === 'vimeo') return !vmReady || vmState.paused;
     if (k === 'youtube') { if (!ytReady) return true; const s = yt.getPlayerState(); return s !== 1 && s !== 3; }
     return audio.paused;
   },
@@ -1901,16 +2010,19 @@ async function applyState(st) {
     // stop whatever was playing before
     if (k !== 'youtube' && yt && ytReady) yt.stopVideo();
     if (k !== 'twitch' && tw && twReady) tw.pause();
-    if (k === 'youtube' || k === 'twitch') { audio.pause(); audio.removeAttribute('src'); audio.load(); }
+    if (k !== 'vimeo' && vm && vmReady) vm.pause().catch(() => {});
+    if (k === 'youtube' || k === 'twitch' || k === 'vimeo') { audio.pause(); audio.removeAttribute('src'); audio.load(); }
     // show the right screen: cover art, film, YouTube or Twitch
     $('art').hidden = k !== 'audio';
     audio.hidden = k !== 'video';
     $('npFs').hidden = k !== 'video';
     $('ytWrap').hidden = k !== 'youtube';
     $('twWrap').hidden = k !== 'twitch';
+    $('vmWrap').hidden = k !== 'vimeo';
     $('np').classList.toggle('parked', k !== 'audio');
     if (k === 'audio' || k === 'video') audio.src = media.src;
     else if (k === 'youtube') await ensureYouTube(media.src);
+    else if (k === 'vimeo') { try { await ensureVimeo(media.src); } catch (e) { toast(e.message || 'This Vimeo video can’t play here'); } }
     else {
       try { await ensureTwitch(media.src); } catch (e) { toast(e.message); }
     }
@@ -1955,6 +2067,7 @@ function sync(force) {
   if (!st || !st.media) return;
   const kind = st.media.kind;
   if (kind === 'youtube' && !ytReady) return;
+  if (kind === 'vimeo' && !vmReady) return;
   if (kind === 'twitch') {
     // live: everyone is already at "now", so only play/pause matters
     if (!twReady) return;
@@ -1969,16 +2082,20 @@ function sync(force) {
   const drift = Math.abs(P.time() - want);
   if (force || drift > 1.0) {
     if (kind === 'youtube') { lastApply = Date.now(); yt.seekTo(want, true); }
+    else if (kind === 'vimeo') { lastApply = Date.now(); vmState.t = want; vm.setCurrentTime(want).catch(() => {}); }
     else { try { audio.currentTime = want; } catch (_) { /* not ready */ } }
   }
   if (st.playing && P.paused()) {
     if (kind === 'youtube') { lastApply = Date.now(); yt.playVideo(); }
+    else if (kind === 'vimeo') { lastApply = Date.now(); vm.play().catch(() => { $('unlock').hidden = false; }); }
     else audio.play().then(() => { $('unlock').hidden = true; }).catch(() => {
       $('unlock').hidden = false;
       if (!askedForSound) { askedForSound = true; openOverlay('np'); } // show the "turn on sound" button once
     });
   } else if (!st.playing && !P.paused()) {
-    if (kind === 'youtube') { lastApply = Date.now(); yt.pauseVideo(); } else audio.pause();
+    if (kind === 'youtube') { lastApply = Date.now(); yt.pauseVideo(); }
+    else if (kind === 'vimeo') { lastApply = Date.now(); vm.pause().catch(() => {}); }
+    else audio.pause();
   }
   ytSample = kind === 'youtube' ? { t: P.time(), at: Date.now(), src: st.media.src } : null;
   applyVolume();
@@ -2093,6 +2210,7 @@ function applyVolume() {
   audio.volume = Math.max(0, Math.min(1, v));
   if (yt && ytReady && yt.setVolume) yt.setVolume(Math.round(v * 100));
   if (tw && twReady) tw.setVolume(Math.max(0, Math.min(1, v)));
+  if (vm && vmReady) vm.setVolume(Math.max(0, Math.min(1, v))).catch(() => {});
 }
 
 /* =========================================================================
@@ -2155,6 +2273,7 @@ function renderMeters() {
     if (speaking) anyone = true;
     if (speaking !== speakingNow.has(key)) {
       if (speaking) speakingNow.add(key); else speakingNow.delete(key);
+      updateGaze();
       document.querySelectorAll('[data-peer="' + CSS.escape(key || '') + '"]').forEach((n) => {
         n.classList.toggle('speaking', speaking);
         const st = n.querySelector('.person-status');
@@ -2342,6 +2461,51 @@ function videoFor(p, stream, cls, place) {
   return v;
 }
 
+// ---- Characters look at each other ----
+// Everyone looks at whoever is talking; when nobody is, they glance around now and then.
+const gaze = { focus: null, until: 0, waveUntil: 0, idle: new Map() };
+function updateGaze() {
+  const now = Date.now();
+  for (const box of [$('people'), $('npFaces')]) {
+    if (!box) continue;
+    const items = [...box.querySelectorAll(':scope > [data-peer]')];
+    const ids = items.map((n) => n.dataset.peer);
+    const talker = ids.find((id) => speakingNow.has(id) && id !== S.me) || ids.find((id) => speakingNow.has(id));
+    const focus = gaze.until > now && ids.includes(gaze.focus) ? gaze.focus : talker;
+    const fi = ids.indexOf(focus);
+    items.forEach((n, i) => {
+      n.classList.toggle('waving', gaze.waveUntil > now);
+      const av = n.querySelector('.av.char');
+      if (!av) return;
+      if (!av.style.getPropertyValue('--blink-delay')) av.style.setProperty('--blink-delay', (-Math.random() * 5).toFixed(2) + 's');
+      let x = 0, y = 0;
+      const idle = gaze.idle.get(ids[i]);
+      if (fi >= 0 && fi !== i) x = fi > i ? 6 : -6;            // look toward the talker (or a newcomer)
+      else if (fi === i) { x = 0; y = 0; }                     // the talker looks ahead
+      else if (idle && idle.until > now) { x = idle.x; y = idle.y; } // a little glance
+      av.style.setProperty('--look-x', x + 'px');
+      av.style.setProperty('--look-y', y + 'px');
+    });
+  }
+}
+// Now and then, someone glances at a neighbour or looks down for a moment.
+setInterval(() => {
+  if (document.hidden || S.peers.size === 0) return;
+  const ids = [...S.peers.keys()];
+  const id = ids[Math.floor(Math.random() * ids.length)];
+  const pick = [[6, 0], [-6, 0], [0, 5], [4, 4], [-4, 4]][Math.floor(Math.random() * 5)];
+  gaze.idle.set(id, { x: pick[0], y: pick[1], until: Date.now() + 1600 });
+  updateGaze();
+  setTimeout(updateGaze, 1700);
+}, 4500);
+// Someone joined: everyone turns to them and waves hello.
+function greet(id) {
+  gaze.focus = id; gaze.until = Date.now() + 2500; gaze.waveUntil = Date.now() + 1900;
+  updateGaze();
+  setTimeout(updateGaze, 2000);
+  setTimeout(updateGaze, 2600);
+}
+
 function renderPeers() {
   const max = S.config.maxPeers || 4;
   const list = [...S.peers.values()].sort((a, b) => (a.id === S.me ? -1 : b.id === S.me ? 1 : 0));
@@ -2381,6 +2545,7 @@ function renderPeers() {
     faces.push(el('button', { class: 'face empty-seat', 'aria-label': 'Invite a friend', text: '+', onclick: invite }));
   }
   $('npFaces').replaceChildren(...faces);
+  updateGaze();
 }
 
 updateVoiceUi();

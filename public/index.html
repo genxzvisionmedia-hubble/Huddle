@@ -91,6 +91,7 @@
     <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
+      <button role="tab" class="seg-btn" data-mode="vimeo" aria-selected="false" hidden>Vimeo</button>
       <button role="tab" class="seg-btn" data-mode="movies" aria-selected="false">Movies</button>
       <button role="tab" class="seg-btn" data-mode="sports" aria-selected="false">Sports</button>
       <button role="tab" class="seg-btn" data-mode="live" aria-selected="false" hidden>Live</button>
@@ -106,7 +107,7 @@
       </section>
 
       <form class="search yt-search" id="ytSearchForm" role="search" hidden>
-        <input id="ytSearchInput" type="search" enterkeyhint="search" aria-label="Search YouTube" placeholder="Search YouTube">
+        <input id="ytSearchInput" type="search" enterkeyhint="search" aria-label="Search YouTube" placeholder="Search or paste a link">
         <button class="btn primary" type="submit">Search</button>
       </form>
       <form class="yt-card" id="ytForm">
@@ -225,7 +226,7 @@
 
       <button class="owner-card" id="ownerBtn" hidden>
         <span class="owner-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
-        <span class="donate-text"><strong>Owner dashboard</strong><span class="muted">Users, live rooms, reports and bans</span></span>
+        <span class="donate-text"><strong>Owner dashboard</strong><span class="muted">Users, live rooms, reports, feedback and bans</span></span>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
       </button>
 
@@ -280,6 +281,14 @@
       <p class="lang-row"><span>Content from</span><span class="region-auto" data-noi18n></span></p>
     </div>
     <button class="link-btn" data-legal>Privacy &amp; Terms</button>
+    <section class="card pad stack feedback-card">
+      <div class="section-head"><h2>Questions or ideas?</h2></div>
+      <p class="muted">Tell the owner of Huddle. Bugs, ideas, questions, anything.</p>
+      <form id="feedbackForm" class="stack">
+        <textarea id="feedbackText" rows="4" maxlength="1000" aria-label="Your message" placeholder="Write your message"></textarea>
+        <button class="btn primary" type="submit">Send</button>
+      </form>
+    </section>
   </main>
 
   <!-- Mini player -->
@@ -324,6 +333,7 @@
           <div id="ytWrap" class="yt-wrap" hidden><div id="ytPlayer"></div><div class="swipe-layer" id="swipeLayer" hidden></div></div>
         <p class="short-hint" id="shortHint" hidden>Swipe up for the next short</p>
           <div id="twWrap" class="yt-wrap" hidden><div id="twPlayer"></div></div>
+          <div id="vmWrap" class="yt-wrap" hidden><div id="vmPlayer"></div></div>
           <video id="mediaEl" class="np-video" playsinline preload="auto" hidden></video>
         </div>
         <div class="faces" id="npFaces" aria-label="People in the room"></div>
@@ -399,6 +409,7 @@
   <div class="page-scroll padded">
     <div class="stats" id="adminStats"></div>
     <section class="stack"><div class="section-head"><h2>Reports</h2></div><ul class="list" id="adminReports"></ul></section>
+    <section class="stack"><div class="section-head"><h2>Feedback</h2></div><ul class="list" id="adminFeedback"></ul></section>
     <section class="stack"><div class="section-head"><h2>Live rooms</h2></div><ul class="list" id="adminRooms"></ul></section>
     <section class="stack">
       <div class="section-head"><h2>Users</h2></div>
@@ -433,7 +444,7 @@
     <p>Be kind. Don’t harass, threaten or impersonate anyone, and don’t share illegal or sexual content. Use the Report button on someone’s card if something’s wrong; the owner can remove people and suspend accounts.</p>
     <p>Huddle plays podcasts and videos from their original sources; it doesn’t host them. Respect creators’ rights and don’t record or re-upload what you hear.</p>
     <p>Huddle is provided as-is, without guarantees. You must be at least 13 to use it.</p>
-    <p class="fine">Questions or requests: contact the owner of this Huddle.</p>
+    <p class="fine">Questions or requests: send a message from the You tab in Huddle.</p>
   </div>
 </section>
 
