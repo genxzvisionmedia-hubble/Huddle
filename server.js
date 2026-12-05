@@ -16,6 +16,7 @@ const { open } = require('./db');
 const catalog = require('./catalog');
 const sports = require('./sports');
 const google = require('./google');
+const push = require('./push');
 const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
@@ -143,6 +144,30 @@ function recordPlays(room, media) {
   }
 }
 
+// ---- "Your friend is online" phone notifications ----
+// Sent when someone with an account opens a room after being away 10+ minutes, to friends who added
+// them back, at most once every 30 minutes per pair. Reloads and reconnects don't count.
+const lastLeft = new Map();   // userId -> when they were last in a room
+const lastPushed = new Map(); // recipientId:userId -> when
+function friendsOnlinePush(user, code) {
+  const now = Date.now();
+  if (now - (lastLeft.get(user.id) || 0) < 10 * 60 * 1000) return;
+  if (lastPushed.size > 20000) lastPushed.clear();
+  accounts.pushTargetsFor(user.id).then((subs) => {
+    const allowed = new Set();
+    for (const id of new Set(subs.map((s) => s.user_id))) {
+      const key = id + ':' + user.id;
+      if (roomOf(id) === code || now - (lastPushed.get(key) || 0) < 30 * 60 * 1000) continue; // together already, or told recently
+      lastPushed.set(key, now); allowed.add(id);
+    }
+    for (const s of subs) {
+      if (!allowed.has(s.user_id)) continue;
+      push.send(s, { title: user.name + ' is online', body: 'Tap to join them in room ' + code, url: '/?r=' + code, tag: 'friend-' + user.id })
+        .then((r) => { if (r === 'gone') accounts.forgetPushSub(s.endpoint).catch(() => {}); });
+    }
+  }).catch((e) => console.error('push:', e.message));
+}
+
 async function handleEvents(req, res, url, user) {
   const code = clean(url.searchParams.get('room'), 16).toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!code) { res.writeHead(400); return res.end('missing room'); }
@@ -202,6 +227,7 @@ async function handleEvents(req, res, url, user) {
     res,
   };
   if (user) accounts.recordRoom(user.id, code).catch((e) => console.error('rooms:', e.message));
+  if (user && !roomOf(user.id)) friendsOnlinePush(user, code);
 
   sse(res, {
     type: 'welcome',
@@ -224,6 +250,7 @@ async function handleEvents(req, res, url, user) {
 
   req.on('close', () => {
     clearInterval(ping);
+    if (peer.userId) lastLeft.set(peer.userId, Date.now());
     if (room.peers.get(peer.id) !== peer) return;
     room.peers.delete(peer.id);
     broadcast(room, { type: 'leave', id: peer.id });
@@ -806,7 +833,13 @@ async function handleAccountRoutes(req, res, url) {
   const p = url.pathname, m = req.method;
   if (p === '/api/me' && m === 'GET') {
     const u = await accounts.userFromRequest(req);
-    json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl(), googleClientId: google.enabled() ? google.clientId() : '' });
+    json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl(), googleClientId: google.enabled() ? google.clientId() : '', pushKey: push.publicKey() });
+  } else if (p === '/api/push/subscribe' && m === 'POST') {
+    const sub = push.cleanSubscription((await readJson(req)).subscription);
+    if (!sub) return json(res, 400, { error: 'This phone can’t get alerts.' }), true;
+    await accounts.savePushSub(req, sub); json(res, 200, { ok: true });
+  } else if (p === '/api/push/unsubscribe' && m === 'POST') {
+    await accounts.removePushSub(req, (await readJson(req)).endpoint); json(res, 200, { ok: true });
   } else if (p === '/api/feedback' && m === 'POST') {
     await accounts.addFeedback(req, await readJson(req), clientIp(req)); json(res, 200, { ok: true });
   } else if (p === '/api/me' && m === 'PATCH') {
@@ -958,6 +991,7 @@ const server = http.createServer(async (req, res) => {
 open().then((db) => {
   accounts = createAccounts(db);
   store = db;
+  push.init(db).catch((e) => console.error('push keys:', e.message));
   db.all('SELECT id FROM hidden_movies').then((rows) => rows.forEach((r) => hiddenMovies.add(r.id))).catch((e) => console.error('hidden movies:', e.message));
   server.listen(PORT, () => console.log('Huddle running on http://localhost:' + PORT + ' (database: ' + db.kind + ')'));
 }).catch((e) => {

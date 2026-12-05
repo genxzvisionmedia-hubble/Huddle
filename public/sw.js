@@ -1,6 +1,6 @@
 // Huddle service worker: makes the app installable and keeps the app shell
 // available offline. Live data (/api/…) always goes to the network.
-const CACHE = 'huddle-v25';
+const CACHE = 'huddle-v26';
 const SHELL = ['/', '/app.css', '/i18n.js', '/characters.js', '/vendor/qrcode.js', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -25,6 +25,17 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match('/')))
   );
+});
+
+// Friend-online alerts sent by the server (Web Push), shown even when Huddle is closed.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (_) { m = {}; }
+  const url = typeof m.url === 'string' && /^\/\?r=[A-Z0-9]{1,12}$/.test(m.url) ? m.url : '/';
+  e.waitUntil(self.registration.showNotification(String(m.title || 'Huddle').slice(0, 80), {
+    body: String(m.body || '').slice(0, 160), icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    tag: String(m.tag || 'huddle').slice(0, 64), data: { url },
+  }));
 });
 
 // Friend-online notifications: tapping one opens (or focuses) Huddle at that room.

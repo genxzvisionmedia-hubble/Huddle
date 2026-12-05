@@ -337,8 +337,10 @@ function applyAccountKind() {
 }
 
 function setUser(u) {
+  const was = S.user && S.user.id;
   S.user = u || null;
   applyAccountKind();
+  if (S.user && S.user.id !== was && S.pushKey && alertsOn() && 'Notification' in window && Notification.permission === 'granted') enablePush();
   S.favs = new Set();
   if (S.user) getJSON('/api/favorites').then((f) => { S.favs = new Set(f.map((x) => x.feed)); }).catch(() => {});
   if (S.user) checkFriends();
@@ -365,11 +367,13 @@ applyDonate();
 getJSON('/api/me').then((d) => {
   S.donateUrl = d.donateUrl || ''; applyDonate();
   S.googleClientId = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(d.googleClientId || '') ? d.googleClientId : '';
-  setUser(d.user);
+  S.pushKey = /^[A-Za-z0-9_-]{80,100}$/.test(d.pushKey || '') ? d.pushKey : '';
+  setUser(d.user); // also re-sends this phone's alert subscription, so it stays current
   if (S.googleClientId && !S.user && S.screen === 'screenYou') setYouMode(youMode);
 }).catch(() => {});
 
 $('lobbyLogout').addEventListener('click', async () => {
+  await disablePush();
   await postJSON('/api/auth/logout').catch(() => {});
   setUser(null);
 });
@@ -1530,8 +1534,37 @@ async function checkFriends() {
 setInterval(checkFriends, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkFriends(); });
 
+// Phone alerts that arrive even when Huddle is closed (Web Push). On iPhone this needs Huddle on the Home Screen.
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function keyBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function enablePush() {
+  if (!S.user || !S.pushKey || !pushSupported() || Notification.permission !== 'granted') return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(S.pushKey) });
+    await postJSON('/api/push/subscribe', { subscription: sub.toJSON() });
+    return true;
+  } catch (_) { return false; }
+}
+async function disablePush() {
+  if (!pushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    if (S.user) await postJSON('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe();
+  } catch (_) { /* nothing to undo */ }
+}
+
 $('alertsToggle').checked = alertsOn();
-$('alertsToggle').addEventListener('change', (e) => { try { localStorage.setItem(ALERTS_KEY, e.target.checked ? 'on' : 'off'); } catch (_) { /* ignore */ } });
+$('alertsToggle').addEventListener('change', (e) => {
+  try { localStorage.setItem(ALERTS_KEY, e.target.checked ? 'on' : 'off'); } catch (_) { /* ignore */ }
+  if (e.target.checked) enablePush(); else disablePush();
+});
 function renderNotifyBtn() {
   const b = $('notifyBtn');
   if (!('Notification' in window)) { b.hidden = true; return; }
@@ -1539,7 +1572,14 @@ function renderNotifyBtn() {
   b.textContent = Notification.permission === 'granted' ? 'Phone alerts are on'
     : Notification.permission === 'denied' ? 'Phone alerts are off in Settings' : 'Turn on phone alerts';
 }
-$('notifyBtn').addEventListener('click', async () => { try { await Notification.requestPermission(); } catch (_) { /* old browsers */ } renderNotifyBtn(); });
+$('notifyBtn').addEventListener('click', async () => {
+  try { await Notification.requestPermission(); } catch (_) { /* old browsers */ }
+  renderNotifyBtn();
+  if (Notification.permission === 'granted' && alertsOn()) {
+    if (await enablePush()) toast('You’ll get an alert when a friend comes online');
+    else if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) toast('On iPhone, add Huddle to your Home Screen to get alerts');
+  }
+});
 renderNotifyBtn();
 
 $('friendForm').addEventListener('submit', async (e) => {
@@ -1600,6 +1640,7 @@ $('editForm').addEventListener('submit', async (e) => {
 });
 
 $('logoutBtn').addEventListener('click', async () => {
+  await disablePush();
   await postJSON('/api/auth/logout').catch(() => {});
   setUser(null);
   connect(); // stay in the room, now as a guest

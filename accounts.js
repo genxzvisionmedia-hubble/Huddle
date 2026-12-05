@@ -383,6 +383,7 @@ function createAccounts(db) {
         ['DELETE FROM user_rooms WHERE user_id = ?', [u.id]],
         ['DELETE FROM friends WHERE user_id = ? OR friend_id = ?', [u.id, u.id]],
         ['DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?', [u.id, u.id]],
+        ['DELETE FROM push_subs WHERE user_id = ?', [u.id]],
         ['DELETE FROM password_resets WHERE user_id = ?', [u.id]],
         ['DELETE FROM users WHERE id = ?', [u.id]],
       ]) await db.run(sql, args);
@@ -393,6 +394,28 @@ function createAccounts(db) {
     async addReport(r) {
       await db.run('INSERT INTO reports (id, reporter_id, reporter_name, reported_id, reported_name, room, reason, created_at, resolved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
         [crypto.randomUUID(), r.reporterId, clean(r.reporterName, 40), r.reportedId, clean(r.reportedName, 40), r.room, clean(r.reason, 300) || 'No reason given', Date.now()]);
+    },
+
+    // ---- phone notifications (Web Push) ----
+    async savePushSub(req, sub) {
+      const u = await requireUser(req);
+      const n = Number((await db.get('SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?', [u.id])).n);
+      if (n >= 10) await db.run('DELETE FROM push_subs WHERE endpoint IN (SELECT endpoint FROM push_subs WHERE user_id = ? ORDER BY created_at LIMIT 1)', [u.id]);
+      await db.run('INSERT INTO push_subs (endpoint, user_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at',
+        [sub.endpoint, u.id, sub.p256dh, sub.auth, Date.now()]);
+    },
+    async removePushSub(req, endpoint) {
+      const u = await requireUser(req);
+      await db.run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', [String(endpoint || ''), u.id]);
+    },
+    async forgetPushSub(endpoint) { await db.run('DELETE FROM push_subs WHERE endpoint = ?', [endpoint]); },
+    // Phones to tell when this user comes online: friends who added them back (both ways), not blocked.
+    async pushTargetsFor(userId) {
+      return db.all('SELECT s.endpoint, s.p256dh, s.auth, s.user_id FROM friends a ' +
+        'JOIN friends b ON b.user_id = a.friend_id AND b.friend_id = a.user_id ' +
+        'JOIN push_subs s ON s.user_id = a.friend_id ' +
+        'JOIN users u ON u.id = a.friend_id AND u.banned = 0 ' +
+        'WHERE a.user_id = ?', [userId]);
     },
 
     // ---- feedback and questions (from the You screen) ----
