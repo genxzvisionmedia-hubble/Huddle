@@ -566,6 +566,7 @@ input::placeholder { color: var(--color-dim); }
 .you-lang { padding: 8px 16px; }
 .lobby-prefs { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .lobby-prefs .lang-row { min-height: 44px; }
+.region-auto { color: var(--color-ink-3); font-weight: 500; }
 /* Long words in some languages (e.g. ポッドキャスト) must fit the Home tabs on one line */
 #modeSeg .seg-btn { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :lang(ja) #modeSeg .seg-btn { font-size: 13px; letter-spacing: -0.02em; padding-left: 4px; padding-right: 4px; }

@@ -63,7 +63,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } },
 };
 
-// Where content should come from: the country picked in the You tab, or the phone's own region.
+// Where content should come from: the phone's own region.
 const REGION_KEY = 'huddle.region';
 // Where the phone is, from its time zone (no location permission, nothing sent anywhere).
 const TZ_COUNTRY = {
@@ -96,18 +96,13 @@ function detectRegion() {
   }
   return 'US';
 }
-function contentRegion() {
-  try { const v = localStorage.getItem(REGION_KEY); if (/^[A-Z]{2}$/.test(v || '')) return v; } catch (_) { /* ignore */ }
-  return detectRegion();
-}
+// Content always follows where the phone is (picking another country used up YouTube searches).
+try { localStorage.removeItem(REGION_KEY); } catch (_) { /* ignore */ }
+const contentRegion = () => detectRegion();
 const contentLang = () => String(navigator.language || 'en').slice(0, 2).toLowerCase();
 
 async function getJSON(url) {
-  // A country picked by hand brings that country's language too; otherwise follow the phone.
-  let picked = false;
-  try { picked = !!localStorage.getItem(REGION_KEY); } catch (_) { /* ignore */ }
-  const headers = { 'X-Region': contentRegion() };
-  if (!picked) headers['X-Lang'] = contentLang();
+  const headers = { 'X-Region': contentRegion(), 'X-Lang': contentLang() };
   const r = await fetch(url, url.startsWith('/') ? { headers } : undefined);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong');
@@ -327,33 +322,15 @@ document.querySelectorAll('.language-select').forEach((sel) => {
   });
 });
 
-// "Content from" picker: which country's charts, YouTube and sports come first.
-const REGIONS = ['US', 'MX', 'CO', 'AR', 'PE', 'CL', 'VE', 'EC', 'DO', 'PR', 'GT', 'ES', 'BR', 'PT', 'CA', 'GB', 'IE', 'FR', 'BE', 'DE', 'AT',
-  'IT', 'NL', 'SE', 'PL', 'TR', 'SA', 'AE', 'EG', 'MA', 'NG', 'ZA', 'IN', 'PK', 'ID', 'MY', 'PH', 'JP', 'KR', 'AU', 'NZ'];
-(() => {
-  const selects = [...document.querySelectorAll('.region-select')];
-  if (!selects.length) return;
+// "Content from": shown, not picked. It is the country the phone is in.
+function renderRegionAuto() {
   let names = null;
   try { names = new Intl.DisplayNames([window.HuddleI18n.lang, 'en'], { type: 'region' }); } catch (_) { /* old browsers */ }
-  const label = (cc) => (names ? names.of(cc) : cc);
-  const auto = detectRegion();
-  const list = (REGIONS.includes(auto) ? REGIONS : [auto, ...REGIONS])
-    .map((cc) => ({ cc, name: label(cc) })).sort((a, b) => a.name.localeCompare(b.name));
-  let saved = '';
-  try { saved = localStorage.getItem(REGION_KEY) || ''; } catch (_) { /* ignore */ }
-  for (const sel of selects) {
-    sel.append(el('option', { value: '', text: window.HuddleI18n.t('Automatic (' + label(auto) + ')') }),
-      ...list.map((r) => el('option', { value: r.cc, text: r.name })));
-    sel.value = saved;
-    sel.addEventListener('change', () => {
-      try { sel.value ? localStorage.setItem(REGION_KEY, sel.value) : localStorage.removeItem(REGION_KEY); } catch (_) { /* ignore */ }
-      selects.forEach((x) => { x.value = sel.value; });
-      toast('Showing content from ' + label(contentRegion()));
-      if (entered) loadHome();
-      else refreshLobbyArt();
-    });
-  }
-})();
+  const cc = contentRegion();
+  document.querySelectorAll('.region-auto').forEach((x) => { x.textContent = names ? names.of(cc) : cc; });
+}
+renderRegionAuto();
+document.querySelectorAll('.language-select').forEach((x) => x.addEventListener('change', () => setTimeout(renderRegionAuto, 0)));
 
 // The country and language button at the top of Home
 function renderPrefPill() {
@@ -364,7 +341,7 @@ function renderPrefPill() {
 }
 $('prefPill').addEventListener('click', () => { $('prefSheet').hidden = false; });
 document.querySelectorAll('[data-close-pref]').forEach((b) => b.addEventListener('click', () => { $('prefSheet').hidden = true; }));
-document.querySelectorAll('.language-select, .region-select').forEach((x) => x.addEventListener('change', () => setTimeout(renderPrefPill, 0)));
+document.querySelectorAll('.language-select').forEach((x) => x.addEventListener('change', () => setTimeout(renderPrefPill, 0)));
 renderPrefPill();
 
 // Welcome-screen background: a mix of everything Huddle plays (podcasts, movies, YouTube, sports).
