@@ -4,7 +4,7 @@
 // proxies podcast / YouTube lookups.
 //
 // Run:  npm start             (Node 22.13 or newer)
-// Env:  see README.md — PORT, DATABASE_URL, DATA_DIR, DONATE_URL,
+// Env:  see README.md — PORT, DATABASE_URL, DATA_DIR, DONATE_URL, GOOGLE_CLIENT_ID,
 //       YOUTUBE_API_KEY, TURN_URL / TURN_USERNAME / TURN_CREDENTIAL
 
 'use strict';
@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const { open } = require('./db');
 const catalog = require('./catalog');
 const sports = require('./sports');
+const google = require('./google');
 const { createAccounts, CHARACTERS } = require('./accounts');
 
 let accounts; // set once the database is open (see bottom of file)
@@ -698,7 +699,7 @@ async function handleAccountRoutes(req, res, url) {
   const p = url.pathname, m = req.method;
   if (p === '/api/me' && m === 'GET') {
     const u = await accounts.userFromRequest(req);
-    json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl() });
+    json(res, 200, { user: accounts.publicUser(u), donateUrl: donateUrl(), googleClientId: google.enabled() ? google.clientId() : '' });
   } else if (p === '/api/me' && m === 'PATCH') {
     json(res, 200, { user: await accounts.updateProfile(req, await readJson(req)) });
   } else if (p === '/api/auth/signup' && m === 'POST') {
@@ -709,6 +710,10 @@ async function handleAccountRoutes(req, res, url) {
     json(res, 200, { ok: true });
   } else if (p === '/api/auth/reset' && m === 'POST') {
     await accounts.resetPassword(await readJson(req), clientIp(req)); json(res, 200, { ok: true });
+  } else if (p === '/api/auth/google' && m === 'POST') {
+    const body = await readJson(req);
+    const g = await google.verifyIdToken(body.credential);
+    json(res, 200, { user: await accounts.googleSignIn(req, res, g, body.avatar) });
   } else if (p === '/api/auth/login' && m === 'POST') {
     json(res, 200, { user: await accounts.login(req, res, await readJson(req), clientIp(req)) });
   } else if (p === '/api/auth/logout' && m === 'POST') {

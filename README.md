@@ -19,6 +19,7 @@ Huddle is a phone-first web app. Open it in Chrome on Android or Safari on iPhon
 - **Local content** — podcast charts, YouTube rows (searched in the local language), films in the local language first, and local sports leagues (J1, Brasileirão, Süper Lig…) follow the viewer's country (from the phone's region, or "Content from" on the You tab).
 - **Search inside a category** — every See all page has its own search box, e.g. "Naruto" inside the Spanish-dub anime row only finds dubbed Naruto.
 - **Split screen** — on wide screens (an opened foldable like a Galaxy Z Fold, or a tablet) the player sits on one half and the faces and chat on the other, with a Swap sides button.
+- **Continue with Google** — one-tap sign up / log in once `GOOGLE_CLIENT_ID` is set; an existing account with the same (Google-verified) email is linked.
 - **Forgot password** — a log-in link emails a one-time reset link (valid 30 minutes) once an email account is set up; see `SMTP_USER` below.
 - **Share** — a QR code and the phone's share menu for the app link or a room invite.
 - **Search** — millions of shows from the Apple Podcasts directory, or paste any YouTube link.
@@ -96,6 +97,7 @@ All optional, set as environment variables.
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Turns on the **Live** tab. Free: sign in at [dev.twitch.tv/console](https://dev.twitch.tv/console), *Register Your Application* (category: Website Integration, OAuth redirect `http://localhost`), then copy the Client ID and create a Client Secret. |
 | `ANDROID_PACKAGE`, `ANDROID_SHA256` | Optional. Override the built-in package ID or add extra fingerprints (comma separated) for the Google Play app. See *Android app* above. |
 | `SMTP_USER`, `SMTP_PASS` | Turns on "Forgot password?" emails. For Gmail: the address and a 16-letter app password (Google Account → Security → 2-Step Verification → App passwords). Use a separate Gmail for Huddle, since people see the sender address. |
+| `GOOGLE_CLIENT_ID` | Turns on "Continue with Google". In Google Cloud → APIs & Services → Credentials, create an OAuth client ID of type *Web application* and add your site (e.g. `https://huddle-k7m1.onrender.com`) under *Authorized JavaScript origins*. Paste the client ID here (it ends in `.apps.googleusercontent.com`). It is not a secret. |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | Optional. Default to `smtp.gmail.com`, `465` and `Huddle <SMTP_USER>`. |
 | `PUBLIC_URL` | Optional. The site address used in reset links. Render fills in `RENDER_EXTERNAL_URL` automatically, so you rarely need it. |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | A TURN relay for voice/video on strict networks (some offices and mobile carriers). |

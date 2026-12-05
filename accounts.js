@@ -22,7 +22,11 @@ function hashPassword(password) {
   return 'scrypt$' + salt.toString('hex') + '$' + hash.toString('hex');
 }
 
+// Accounts made with "Continue with Google" have no password until they set one by email.
+const NO_PASSWORD = '!';
+
 function checkPassword(password, stored) {
+  if (stored === NO_PASSWORD) return false;
   const [scheme, saltHex, hashHex] = String(stored).split('$');
   if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
   const expected = Buffer.from(hashHex, 'hex');
@@ -75,7 +79,8 @@ function isAdmin(u) {
 }
 
 function publicUser(u) {
-  return u && { id: u.id, username: u.username, name: u.name, color: u.color, avatar: u.avatar || '', email: u.email, admin: isAdmin(u) };
+  return u && { id: u.id, username: u.username, name: u.name, color: u.color, avatar: u.avatar || '', email: u.email, admin: isAdmin(u),
+    google: !!u.google_sub, hasPassword: u.pass_hash !== NO_PASSWORD };
 }
 
 function parseCookies(req) {
@@ -152,6 +157,43 @@ function createAccounts(db) {
       if (!user || !checkPassword(String(body.password || ''), user.pass_hash)) {
         noteFailure(ip);
         throw new HttpError(401, 'Wrong username/email or password.');
+      }
+      if (user.banned) throw new HttpError(403, 'This account has been suspended.');
+      await startSession(res, req, user.id);
+      return publicUser(user);
+    },
+
+    // "Continue with Google". `g` is the verified token from google.js: { sub, email, name }.
+    // Finds the account by Google ID, else by the same (Google-verified) email, else makes a new one.
+    async googleSignIn(req, res, g, avatarPick) {
+      let user = await db.get('SELECT * FROM users WHERE google_sub = ?', [g.sub]);
+      if (!user) {
+        user = await db.get('SELECT * FROM users WHERE email = ?', [g.email]);
+        if (user) {
+          if (user.google_sub) throw new HttpError(409, 'That email is linked to a different Google account.');
+          await db.run('UPDATE users SET google_sub = ? WHERE id = ?', [g.sub, user.id]);
+          // Google just proved who owns this email: sign out any other sessions on the account.
+          await db.run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
+          user.google_sub = g.sub;
+        }
+      }
+      if (!user) {
+        const base = (g.email.split('@')[0] || 'friend').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 14) || 'friend';
+        let username = base.length >= 3 ? base : (base + '___').slice(0, 3);
+        for (let i = 0; await db.get('SELECT id FROM users WHERE username = ?', [username]); i++) {
+          if (i > 20) throw new HttpError(500, 'Couldn’t pick a username. Please try again.');
+          username = base.slice(0, 14) + '_' + crypto.randomInt(100000);
+        }
+        user = {
+          id: crypto.randomUUID(), username, email: g.email,
+          name: clean(g.name, 24) || username,
+          color: COLORS[crypto.randomInt(COLORS.length)],
+          pass_hash: NO_PASSWORD, created_at: Date.now(),
+          avatar: validAvatar(avatarPick) || CHARACTERS[crypto.randomInt(CHARACTERS.length)],
+          google_sub: g.sub,
+        };
+        await db.run('INSERT INTO users (id, username, email, name, color, pass_hash, created_at, avatar, google_sub) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [user.id, user.username, user.email, user.name, user.color, user.pass_hash, user.created_at, user.avatar, user.google_sub]);
       }
       if (user.banned) throw new HttpError(403, 'This account has been suspended.');
       await startSession(res, req, user.id);
@@ -278,6 +320,7 @@ function createAccounts(db) {
     async changePassword(req, body, ip) {
       const u = await requireUser(req);
       checkRate(ip);
+      if (u.pass_hash === NO_PASSWORD) throw new HttpError(400, 'You sign in with Google, so there’s no password yet. Use “Forgot password?” on the log-in screen to add one.');
       if (!checkPassword(String(body.current || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Your current password is wrong.'); }
       const next = validPassword(body.next);
       await db.run('UPDATE users SET pass_hash = ? WHERE id = ?', [hashPassword(next), u.id]);
@@ -322,7 +365,10 @@ function createAccounts(db) {
     async deleteAccount(req, res, body, ip) {
       const u = await requireUser(req);
       checkRate(ip);
-      if (!checkPassword(String(body.password || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Wrong password.'); }
+      if (u.pass_hash === NO_PASSWORD) {
+        // Google-only accounts have no password to type, so they confirm by typing DELETE.
+        if (String(body.confirm || '') !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
+      } else if (!checkPassword(String(body.password || ''), u.pass_hash)) { noteFailure(ip); throw new HttpError(401, 'Wrong password.'); }
       for (const [sql, args] of [
         ['DELETE FROM sessions WHERE user_id = ?', [u.id]],
         ['DELETE FROM favorites WHERE user_id = ?', [u.id]],

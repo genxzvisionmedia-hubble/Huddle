@@ -137,7 +137,7 @@ const S = {
   screen: 'screenHome',
   searchKind: 'podcasts',
   muted: false, ptt: false, talking: false, cam: false,
-  user: null, favs: new Set(), donateUrl: '',
+  user: null, favs: new Set(), donateUrl: '', googleClientId: '',
   avatar: '', // guest's chosen character
   duck: true, volume: 0.8,
 };
@@ -179,8 +179,53 @@ function renderAuthFields(box, mode, prefix) {
     if (f === 'name' && mode === 'guest') input.value = store.get('lr.name') || '';
     return el('label', { class: 'field' }, el('span', { text: FIELDS[f].label }), input);
   }));
+  if (mode !== 'guest' && S.googleClientId) box.prepend(googleRow(prefix, mode));
   if (mode !== 'login') box.append(el('div', { class: 'field' }, el('span', { text: 'Pick your character' }), charPicker(prefix, store.get('lr.avatar') || 'huddy')));
   if (mode === 'login') box.append(el('button', { type: 'button', class: 'link-btn forgot', text: 'Forgot password?', onclick: openForgot }));
+}
+
+// ---- "Continue with Google" (shown only when the server has GOOGLE_CLIENT_ID) ----
+let gisLoading = null;
+function loadGoogle() {
+  if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+  if (!gisLoading) {
+    gisLoading = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+      sc.onload = () => resolve(); sc.onerror = () => { gisLoading = null; reject(new Error('Google sign-in couldn’t load')); };
+      document.head.append(sc);
+    }).then(() => {
+      window.google.accounts.id.initialize({ client_id: S.googleClientId, callback: onGoogleCredential, ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true });
+    });
+  }
+  return gisLoading;
+}
+let googlePrefix = 'lobby-';
+async function onGoogleCredential(resp) {
+  const errEl = googlePrefix === 'you-' ? $('youAuthError') : $('lobbyError');
+  errEl.hidden = true;
+  try {
+    const chars = $(googlePrefix + 'chars');
+    const { user } = await postJSON('/api/auth/google', { credential: resp && resp.credential, avatar: chars ? chars.dataset.value : '' });
+    setUser(user);
+    toast('Signed in as ' + user.name);
+  } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
+}
+function googleRow(prefix, mode) {
+  const slot = el('div', { class: 'google-btn', 'data-noi18n': '' });
+  const row = el('div', { class: 'google-row' }, slot, el('p', { class: 'or-line', text: 'or' }));
+  loadGoogle().then(() => {
+    if (!slot.isConnected) return;
+    slot.addEventListener('click', () => { googlePrefix = prefix; }, true);
+    slot.addEventListener('pointerdown', () => { googlePrefix = prefix; }, true);
+    window.google.accounts.id.renderButton(slot, {
+      type: 'standard', theme: 'outline', size: 'large', shape: 'pill',
+      text: mode === 'signup' ? 'signup_with' : 'continue_with',
+      width: Math.min(400, Math.max(240, Math.round(slot.getBoundingClientRect().width) || 300)),
+      locale: window.HuddleI18n.lang,
+    });
+  }).catch(() => { row.hidden = true; });
+  return row;
 }
 
 // ---- Forgot password: email a link, then choose a new password from it ----
@@ -279,8 +324,19 @@ function renderLobby() {
   }
 }
 
+// Google-only accounts have no password: they confirm deletion by typing DELETE instead.
+function applyAccountKind() {
+  const noPw = !!(S.user && S.user.hasPassword === false);
+  const lab = $('delPassword').closest('label').querySelector('span');
+  lab.textContent = noPw ? 'Type DELETE to confirm' : 'Type your password to confirm';
+  $('delPassword').type = noPw ? 'text' : 'password';
+  $('delPassword').autocomplete = noPw ? 'off' : 'current-password';
+  $('pwForm').closest('details').hidden = noPw;
+}
+
 function setUser(u) {
   S.user = u || null;
+  applyAccountKind();
   S.favs = new Set();
   if (S.user) getJSON('/api/favorites').then((f) => { S.favs = new Set(f.map((x) => x.feed)); }).catch(() => {});
   if (S.user) checkFriends();
@@ -304,7 +360,12 @@ applyDonate();
   const NOTICES = { closed: 'The owner closed that room.', kicked: 'You were removed from the room.' };
   if (NOTICES[notice]) { $('lobbyError').textContent = NOTICES[notice]; $('lobbyError').hidden = false; history.replaceState(null, '', '/'); }
 }
-getJSON('/api/me').then((d) => { S.donateUrl = d.donateUrl || ''; applyDonate(); setUser(d.user); }).catch(() => {});
+getJSON('/api/me').then((d) => {
+  S.donateUrl = d.donateUrl || ''; applyDonate();
+  S.googleClientId = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(d.googleClientId || '') ? d.googleClientId : '';
+  setUser(d.user);
+  if (S.googleClientId && !S.user && S.screen === 'screenYou') setYouMode(youMode);
+}).catch(() => {});
 
 $('lobbyLogout').addEventListener('click', async () => {
   await postJSON('/api/auth/logout').catch(() => {});
@@ -1518,7 +1579,7 @@ $('delForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!confirm('Delete your account for good?')) return;
   try {
-    await postJSON('/api/me/delete', { password: $('delPassword').value });
+    await postJSON('/api/me/delete', S.user && S.user.hasPassword === false ? { confirm: $('delPassword').value.trim() } : { password: $('delPassword').value });
     location.href = '/';
   } catch (ex) { toast(ex.message); }
 });

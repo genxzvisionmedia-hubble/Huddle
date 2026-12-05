@@ -104,9 +104,10 @@ function openSqlite(dir) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   // upgrade databases created before the `banned` column existed
-  for (const col of ['banned INTEGER NOT NULL DEFAULT 0', "avatar TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ['banned INTEGER NOT NULL DEFAULT 0', "avatar TEXT NOT NULL DEFAULT ''", "google_sub TEXT NOT NULL DEFAULT ''"]) {
     try { db.exec('ALTER TABLE users ADD COLUMN ' + col); } catch (_) { /* already there */ }
   }
+  db.exec(GOOGLE_INDEX);
   return {
     kind: 'sqlite',
     async all(sql, params = []) { return db.prepare(sql).all(...params); },
@@ -114,6 +115,9 @@ function openSqlite(dir) {
     async run(sql, params = []) { const r = db.prepare(sql).run(...params); return { changes: Number(r.changes) }; },
   };
 }
+
+// One Huddle account per Google account (accounts without Google keep google_sub = '').
+const GOOGLE_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users (google_sub) WHERE google_sub <> ''";
 
 async function openPostgres(url) {
   let pg;
@@ -132,6 +136,8 @@ async function openPostgres(url) {
   for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) await pool.query(stmt);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned INTEGER NOT NULL DEFAULT 0');
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT NOT NULL DEFAULT ''");
+  await pool.query(GOOGLE_INDEX);
   const toPg = (sql) => { let i = 0; return sql.replace(/\?/g, () => '$' + (++i)); };
   return {
     kind: 'postgres',
