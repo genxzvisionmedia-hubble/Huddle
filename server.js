@@ -192,6 +192,7 @@ async function handleEvents(req, res, url, user) {
     token: crypto.randomBytes(16).toString('hex'),
     userId: user ? user.id : null,
     name: user ? user.name : (clean(url.searchParams.get('name'), 24) || 'Guest'),
+    username: user ? user.username : null,
     color: user && !used.has(user.color) ? user.color : (COLORS.find((c) => !used.has(c)) || COLORS[0]),
     avatar: user ? (user.avatar || '') : (CHARACTERS.includes(url.searchParams.get('avatar')) ? url.searchParams.get('avatar') : ''),
     muted: false,
@@ -305,6 +306,21 @@ function handleSend(body) {
       }
       broadcast(room, { type: 'queue', queue: room.queue });
       return [200, { ok: true }];
+    }
+    case 'invite': {
+      // A share link that shows what's playing and who's inviting (see serveInvite).
+      peer.invites = (peer.invites || 0) + 1;
+      if (peer.invites > 30) return [429, { error: 'Too many invites. Try again later.' }];
+      const tok = crypto.randomBytes(9).toString('base64url');
+      const media = room.state.media;
+      const row = [tok, room.code, peer.username ? '@' + peer.username : peer.name, media ? clean(media.title, 120) : '',
+        media && /^https:\/\//.test(media.art || '') ? String(media.art).slice(0, 500) : '', Date.now()];
+      if (store) {
+        store.run('INSERT INTO invites (token, room, inviter, title, art, created_at) VALUES (?, ?, ?, ?, ?, ?)', row)
+          .then(() => (Math.random() < 0.05 ? store.run('DELETE FROM invites WHERE created_at < ?', [Date.now() - 7 * 864e5]) : null))
+          .catch((e) => console.error('invite:', e.message));
+      }
+      return [200, { invite: tok, inviter: row[2], title: row[3] }];
     }
     case 'chat': {
       const text = clean(body.text, 300);
@@ -627,7 +643,6 @@ const searchYouTube = async (q, opts, ip) => (await searchYouTubePage(q, opts, '
 const YT_SHELVES = {
   podcasts: { name: 'Video podcasts', q: 'full podcast episode', long: true },
   live: { name: 'Live now', q: 'live podcast talk show', live: true },
-  shorts: { name: 'Shorts', q: '#shorts', short: true, strict: true },
   anime: { name: 'Anime episodes', q: 'anime full episode english sub', long: true, strict: true },
   animemovies: { name: 'Anime movies', q: 'anime movie full english', long: true, strict: true },
   // Spanish rows: YouTube can't filter by audio or subtitle language, so the title has to say it.
@@ -642,8 +657,6 @@ const YT_SHELVES = {
   comedy: { name: 'Comedy', q: 'comedy podcast full episode', long: true },
   islamic: { name: 'Islamic', q: 'islamic lecture podcast', long: true },
   interviews: { name: 'Interviews', q: 'interview full episode', long: true },
-  sports: { name: 'Sports', q: 'sports podcast full episode', long: true },
-  news: { name: 'News & politics', q: 'news podcast full episode', long: true },
   gaming: { name: 'Gaming', q: 'gaming podcast full episode', long: true },
   music: { name: 'Music', q: 'music podcast full episode', long: true },
   tech: { name: 'Tech', q: 'tech podcast full episode', long: true },
@@ -716,6 +729,42 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
 function json(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
+}
+
+// Invite links (/?r=CODE&i=TOKEN): the page is the normal app, but the preview card that
+// messaging apps show is filled in with who's inviting and what's playing.
+const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function serveInvite(req, res, url) {
+  const tok = url.searchParams.get('i') || '';
+  let inv = null;
+  if (store && /^[A-Za-z0-9_-]{8,16}$/.test(tok)) {
+    try { inv = await store.get('SELECT room, inviter, title, art FROM invites WHERE token = ? AND created_at > ?', [tok, Date.now() - 7 * 864e5]); }
+    catch (e) { console.error('invite:', e.message); }
+  }
+  let html;
+  try { html = await fs.promises.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8'); }
+  catch (_) { res.writeHead(404); return res.end('not found'); }
+  if (inv) {
+    const live = rooms.get(inv.room);
+    const media = live && live.state.media;
+    const title = (media && clean(media.title, 120)) || inv.title;
+    const art = (media && /^https:\/\//.test(media.art || '') ? media.art : '') || inv.art;
+    const head = 'Come watch with ' + inv.inviter;
+    const desc = title ? 'Now playing: ' + title + '. Join on Huddle.' : 'Join the room on Huddle and watch together.';
+    const base = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+    const img = art || (base ? base + '/icons/icon-512.png' : '');
+    const tags = [
+      '<meta property="og:type" content="website">',
+      '<meta property="og:site_name" content="Huddle">',
+      '<meta property="og:title" content="' + escHtml(head) + '">',
+      '<meta property="og:description" content="' + escHtml(desc) + '">',
+      img ? '<meta property="og:image" content="' + escHtml(img) + '">' : '',
+      '<meta name="twitter:card" content="' + (art ? 'summary_large_image' : 'summary') + '">',
+    ].filter(Boolean).join('\n');
+    html = html.replace(/<!--og-->[\s\S]*?<!--\/og-->/, '<!--og-->\n' + tags + '\n<!--/og-->');
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
 }
 
 function serveStatic(req, res, url) {
@@ -888,6 +937,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/.well-known/assetlinks.json') return json(res, 200, assetLinks());
     if (url.pathname === '/privacy') { url.pathname = '/privacy.html'; return serveStatic(req, res, url); }
     if (url.pathname === '/healthz') return json(res, 200, { ok: true, rooms: rooms.size });
+    if (req.method === 'GET' && url.pathname === '/' && url.searchParams.get('i')) return serveInvite(req, res, url);
     if (req.method === 'GET') return serveStatic(req, res, url);
     res.writeHead(405); res.end();
   } catch (e) {

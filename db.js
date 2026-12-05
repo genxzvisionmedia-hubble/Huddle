@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at BIGINT NOT NULL,
   created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS invites (
+  token TEXT PRIMARY KEY,
+  room TEXT NOT NULL,
+  inviter TEXT NOT NULL,
+  title TEXT NOT NULL,
+  art TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS blocks (
   user_id TEXT NOT NULL,
   blocked_id TEXT NOT NULL,

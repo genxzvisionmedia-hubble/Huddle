@@ -31,13 +31,13 @@ const stripHtml = (s) => text(s).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g
 
 // ---------------- Movies (Internet Archive) ----------------
 const MOVIE_SHELVES = {
+  western: { name: 'Westerns', q: 'subject:(western)' },
+  mystery: { name: 'Mystery & Crime', q: 'subject:(mystery OR crime)' },
   popular: { name: 'Most watched', q: '' },
   comedy: { name: 'Comedy', q: 'subject:(comedy)' },
   horror: { name: 'Horror', q: 'subject:(horror)' },
   scifi: { name: 'Sci-Fi', q: 'subject:("science fiction" OR sci-fi)' },
   noir: { name: 'Film Noir', q: 'subject:(noir)' },
-  mystery: { name: 'Mystery & Crime', q: 'subject:(mystery OR crime)' },
-  western: { name: 'Westerns', q: 'subject:(western)' },
   action: { name: 'Action & Adventure', q: 'subject:(action OR adventure)' },
   drama: { name: 'Drama', q: 'subject:(drama)' },
   romance: { name: 'Romance', q: 'subject:(romance)' },

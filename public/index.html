@@ -6,6 +6,13 @@
 <title>Huddle</title>
 <meta name="description" content="Watch and listen together: podcasts, YouTube, movies, anime and live sports in sync with up to 3 friends, while you talk by voice and video.">
 <meta name="theme-color" content="#f6f3ea">
+<!--og-->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Huddle">
+<meta property="og:title" content="Huddle">
+<meta property="og:description" content="Watch and listen together with friends, in sync, while you talk.">
+<meta property="og:image" content="/icons/icon-512.png">
+<!--/og-->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -84,7 +91,6 @@
     <div class="seg" id="modeSeg" role="tablist" aria-label="What to browse">
       <button role="tab" class="seg-btn active" data-mode="podcasts" aria-selected="true">Podcasts</button>
       <button role="tab" class="seg-btn" data-mode="youtube" aria-selected="false">YouTube</button>
-      <button role="tab" class="seg-btn" data-mode="shorts" aria-selected="false">Shorts</button>
       <button role="tab" class="seg-btn" data-mode="movies" aria-selected="false">Movies</button>
       <button role="tab" class="seg-btn" data-mode="sports" aria-selected="false">Sports</button>
       <button role="tab" class="seg-btn" data-mode="live" aria-selected="false" hidden>Live</button>
@@ -99,6 +105,10 @@
         <div class="spot-dots" id="spotDots"></div>
       </section>
 
+      <form class="search yt-search" id="ytSearchForm" role="search" hidden>
+        <input id="ytSearchInput" type="search" enterkeyhint="search" aria-label="Search YouTube" placeholder="Search YouTube">
+        <button class="btn primary" type="submit">Search</button>
+      </form>
       <form class="yt-card" id="ytForm">
         <div class="yt-top">
           <span class="yt-badge" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></span>

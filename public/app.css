@@ -611,3 +611,9 @@ input::placeholder { color: var(--color-dim); }
 .google-btn { min-height: 44px; display: flex; justify-content: center; }
 .or-line { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--color-muted); }
 .or-line::before, .or-line::after { content: ''; flex: 1; height: 1px; background: var(--color-rule); }
+
+/* Plain YouTube search at the top of the YouTube tab */
+.yt-search { display: flex; gap: 8px; align-items: center; }
+.yt-search input { flex: 1; min-width: 0; }
+.yt-search { padding-right: 6px; }
+.yt-search .btn { height: 40px; padding: 0 16px; }

@@ -307,7 +307,9 @@ function setLobbyMode(mode) {
   lobbyMode = mode;
   segSelect('#authSeg', mode);
   renderAuthFields($('authFields'), mode, 'lobby-');
-  $('joinBtn').textContent = mode === 'signup' ? 'Create account & start' : mode === 'login' ? 'Log in & start' : (urlRoom ? 'Join room ' + urlRoom : 'Start listening');
+  $('joinBtn').textContent = mode === 'signup' ? 'Create account & start' : mode === 'login' ? 'Log in & start' : (urlRoom ? 'Join room ' + urlRoom : 'Join a friend’s room');
+  // Guests can only join a room a friend with an account is already in.
+  $('roomInput').placeholder = mode === 'guest' ? 'Room code from your friend' : 'Leave blank to start a new room';
   $('lobbyError').hidden = true;
 }
 document.querySelectorAll('#authSeg .seg-btn').forEach((b) => b.addEventListener('click', () => setLobbyMode(b.dataset.mode)));
@@ -448,6 +450,7 @@ $('joinForm').addEventListener('submit', async (e) => {
       if (lobbyMode === 'guest') {
         const name = v.name.trim().slice(0, 24);
         if (!name) throw new Error('Please type a name.');
+        if (!$('roomInput').value.trim()) throw new Error('Guests join a friend’s room. Type their room code, or sign up free to start your own.');
         store.set('lr.name', name);
         S.name = name;
         S.avatar = v.avatar || 'huddy';
@@ -565,10 +568,28 @@ function enterRoom() {
 // ---- Share sheet: a QR code to scan in person, plus the phone's own share menu ----
 const share = { link: '', text: '' };
 
+function setShareLink(link) {
+  share.link = link;
+  $('shareLink').textContent = link.replace(/^https?:\/\//, '');
+  $('shareQr').innerHTML = window.HuddleQR ? window.HuddleQR.svg(link) : '';
+}
+
 function openShare(kind) {
   const room = kind === 'room' && S.room;
   share.link = room ? location.origin + '/?r=' + S.room : location.origin + '/';
-  share.text = room ? 'Come listen with me on Huddle' : 'Watch and listen together with friends on Huddle';
+  share.text = room ? 'Come watch with me on Huddle' : 'Watch and listen together with friends on Huddle';
+  if (room) {
+    // Ask for an invite link whose preview card shows who's inviting and what's playing.
+    const asked = S.room;
+    fetch('/api/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: S.room, id: S.me, token: S.token, type: 'invite' }),
+    }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j || !j.invite || asked !== S.room || $('shareSheet').hidden) return;
+      share.text = j.title ? 'Come watch “' + j.title + '” with ' + j.inviter + ' on Huddle' : 'Come watch with ' + j.inviter + ' on Huddle';
+      setShareLink(location.origin + '/?r=' + S.room + '&i=' + encodeURIComponent(j.invite));
+    }).catch(() => {});
+  }
   $('shareTitle').textContent = room ? 'Invite to room ' + S.room : 'Share Huddle';
   $('shareSub').textContent = room
     ? 'Friends can scan this with their phone camera to join your room.'
@@ -721,20 +742,6 @@ const MODES = {
     rows: () => movieShelves,
     empty: 'Movies couldn’t load right now. Try again in a minute.',
   },
-  // Shorts: a tall grid you scroll like a feed. Tapping one starts a run of shorts for the whole room.
-  shorts: {
-    wide: false,
-    grid: true,
-    chips: () => [],
-    fetch: (key, page, q) => getJSON('/api/ytbrowse?shelf=shorts' + pageParam(page) + qParam(q)).then((d) => {
-      if (!page) shortsList = [];
-      const start = shortsList.length;
-      shortsList.push(...d.videos);
-      return { tiles: d.videos.map((v, i) => shortTile(v, start + i)), next: d.next || null };
-    }),
-    rows: () => [],
-    empty: 'Shorts appear once a YouTube key is added to the server.',
-  },
   sports: {
     wide: true,
     chips: () => sportShelves.filter((l) => l.key !== 'today'),
@@ -760,7 +767,9 @@ function renderHome() {
   $('catView').hidden = true; $('homeMain').hidden = false;
   $('spotlight').hidden = homeMode !== 'podcasts' || !spotCount;
   $('ytForm').hidden = !(homeMode === 'podcasts' || homeMode === 'youtube');
+  $('ytSearchForm').hidden = homeMode !== 'youtube' || !ytShelves.length;
   $('homeMain').prepend(homeMode === 'youtube' ? $('ytForm') : $('spotlight'));
+  if (homeMode === 'youtube') $('homeMain').prepend($('ytSearchForm'));
   if (homeMode !== 'youtube') $('spotlight').after($('ytForm'));
   renderCats();
   $('catBack').hidden = !!mode.grid;
@@ -901,6 +910,22 @@ function gameTile(g) {
   el('span', { class: 'tile-title', text: g.away.name + ' at ' + g.home.name }),
   el('span', { class: 'tile-sub', text: g.leagueName + (g.state === 'post' ? ' · Tap for highlights' : '') }));
 }
+
+// Plain YouTube search at the top of the YouTube tab: opens the search screen on YouTube.
+function searchYouTubeFor(q) {
+  const kindBtn = document.querySelector('[data-kind="youtube"]');
+  if (kindBtn) kindBtn.click();
+  $('searchInput').value = q;
+  showScreen('screenSearch');
+  runSearch();
+}
+$('ytSearchForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $('ytSearchInput').value.trim();
+  if (!q) return;
+  $('ytSearchInput').blur();
+  searchYouTubeFor(q);
+});
 
 function openGame(g) {
   if (!S.config.youtubeSearch) return toast('Highlights need YouTube search on this server');
